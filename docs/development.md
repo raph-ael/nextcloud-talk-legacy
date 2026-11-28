@@ -69,7 +69,8 @@ npm run dist:linux           # AppImage + .deb
 npm run dist:mac             # auf macOS: Universal-dmg/zip (x64 + arm64), ad-hoc signiert
 ```
 
-Das macOS-Paket ist nicht notarisiert: beim ersten Start per Rechtsklick → Öffnen.
+Ein selbst gebautes macOS-Paket ist nicht notarisiert: beim ersten Start per Rechtsklick → Öffnen.
+Die veröffentlichte `.dmg` ist mit Developer ID signiert und notarisiert, siehe [release.md](release.md), „macOS signieren“.
 
 Unter Ubuntu ≥ 24.04 verweigert Electron im Dev-Modus ggf. den Start
 (SUID-Sandbox/AppArmor): dann `npm run dev -- -- --no-sandbox`.

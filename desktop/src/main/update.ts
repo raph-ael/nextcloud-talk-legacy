@@ -1,10 +1,18 @@
-// Self-update for the AppImage and the Windows installer (NSIS): neither has a package manager
-// behind it. The .deb gets its updates from the APT repository, the Flatpak from Flathub, and
-// macOS waits for a Developer ID signature; those must never update themselves.
-// Feeds (publish config in package.json): https://pkg.wolkenfunk.org/appimage/latest-linux.yml
-// and https://pkg.wolkenfunk.org/windows/latest.yml.
+// Self-update for the AppImage, the Windows installer (NSIS) and the macOS app with a Developer ID
+// signature: none of them has a package manager behind it. The .deb gets its updates from the APT
+// repository, the Flatpak from Flathub; those must never update themselves.
+// Feeds (publish config in package.json, for macOS in scripts/mac-sign-config.cjs):
+// https://pkg.wolkenfunk.org/appimage/latest-linux.yml, .../windows/latest.yml and
+// .../mac/latest-mac.yml.
+//
+// macOS installs an update only if it is signed like the running app (Squirrel.Mac checks it
+// against the app's designated requirement). An ad-hoc signed app (a fork, a developer's build,
+// the versions up to 0.6.15) can never pass that, so it does not even ask: only the signed build
+// carries the feed address (app-update.yml in its resources), and that file decides here.
 
-import { app } from 'electron'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { app, autoUpdater as squirrel, Notification } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateCheck } from '@shared/core'
 
@@ -26,7 +34,8 @@ export function updatesActive(): boolean {
 export function installAutoUpdate(): void {
   if (!app.isPackaged) return
   const appImage = process.platform === 'linux' && !!process.env.APPIMAGE
-  if (!appImage && process.platform !== 'win32') return
+  const signedMac = process.platform === 'darwin' && existsSync(join(process.resourcesPath, 'app-update.yml'))
+  if (!appImage && !signedMac && process.platform !== 'win32') return
   active = true
   // Downloads in the background, installs when the app quits (the tray keeps it running, so
   // the notification says when).
@@ -35,15 +44,55 @@ export function installAutoUpdate(): void {
   autoUpdater.logger = null
   autoUpdater.on('error', (err) => console.warn('update check failed:', err.message))
   autoUpdater.on('update-downloaded', (info) => {
-    readyVersion = info.version
+    // On macOS this only says that the zip is here, see checkOnMac.
+    if (process.platform !== 'darwin') readyVersion = info.version
   })
   const check = (): void => {
-    autoUpdater
-      .checkForUpdatesAndNotify(NOTIFICATION)
-      .catch((err: Error) => console.warn('update check failed:', err.message))
+    const run = process.platform === 'darwin' ? checkOnMac() : autoUpdater.checkForUpdatesAndNotify(NOTIFICATION)
+    run.catch((err: Error) => console.warn('update check failed:', err.message))
   }
   check()
   setInterval(check, CHECK_EVERY_MS).unref()
+}
+
+/** One check at a time on macOS: the timer and „Nach Updates suchen“ share it. */
+let macCheck: Promise<string | null> | null = null
+
+/**
+ * macOS: electron-updater only fetches the zip. Then Squirrel.Mac (Electron's own updater) takes
+ * it over, checks its signature against the running app and puts it in place for the next quit.
+ * Only its word counts: an update it refuses is never installed, so it is not announced either.
+ * Resolves with the version that waits for the next quit, or null when there is no newer one.
+ */
+function checkOnMac(): Promise<string | null> {
+  macCheck ??= (async () => {
+    if (readyVersion) return readyVersion
+    const result = await autoUpdater.checkForUpdates()
+    if (!result?.isUpdateAvailable) return null
+    let settle: (err?: Error) => void = () => undefined
+    const verdict = new Promise<void>((resolve, reject) => {
+      settle = (err) => (err ? reject(err) : resolve())
+    })
+    const accepted = (): void => settle()
+    const refused = (err: Error): void => settle(err)
+    squirrel.once('update-downloaded', accepted)
+    squirrel.once('error', refused)
+    // A refusal can come before the download below is through with it; it is thrown there.
+    verdict.catch(() => undefined)
+    try {
+      await result.downloadPromise
+      await verdict
+    } finally {
+      squirrel.off('update-downloaded', accepted)
+      squirrel.off('error', refused)
+    }
+    readyVersion = result.updateInfo.version
+    new Notification({ title: NOTIFICATION.title.replace('{version}', readyVersion), body: NOTIFICATION.body }).show()
+    return readyVersion
+  })().finally(() => {
+    macCheck = null
+  })
+  return macCheck
 }
 
 /**
@@ -53,6 +102,10 @@ export function installAutoUpdate(): void {
 export async function checkForUpdatesNow(): Promise<UpdateCheck> {
   if (!active) return { state: 'current' }
   if (readyVersion) return { state: 'ready', version: readyVersion }
+  if (process.platform === 'darwin') {
+    const version = await checkOnMac()
+    return version ? { state: 'ready', version } : { state: 'current' }
+  }
   const result = await autoUpdater.checkForUpdatesAndNotify(NOTIFICATION)
   if (!result?.isUpdateAvailable) return { state: 'current' }
   await result.downloadPromise

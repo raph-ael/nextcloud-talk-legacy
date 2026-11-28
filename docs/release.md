@@ -8,7 +8,7 @@ Für jeden Schritt gibt es ein Skript, von Hand kommt nichts dazu.
 | Plattform | Paket | Woher | Updates |
 |---|---|---|---|
 | Windows | NSIS-Installer `.exe`, pro Benutzer, ohne Admin | pkg.wolkenfunk.org/windows | **aktualisiert sich selbst** (electron-updater, `latest.yml`) |
-| macOS | `.dmg`, universal, ad-hoc signiert | pkg.wolkenfunk.org/mac | keine (erst mit Developer-ID-Signatur und Notarisierung) |
+| macOS | `.dmg`, universal, mit Developer ID signiert und von Apple notarisiert | pkg.wolkenfunk.org/mac | **aktualisiert sich selbst** (`latest-mac.yml`, ein `.zip` der App) |
 | Linux | `.deb` mit APT-Paketquelle | pkg.wolkenfunk.org/apt | über `apt upgrade` |
 | Linux | AppImage | pkg.wolkenfunk.org/appimage | **aktualisiert sich selbst** (`latest-linux.yml`) |
 | Linux | Flatpak | Flathub (in Vorbereitung) | über Flathub bzw. das Software-Center |
@@ -19,6 +19,7 @@ Für jeden Schritt gibt es ein Skript, von Hand kommt nichts dazu.
 Selbst aktualisieren sich nur Pakete ohne Paketverwaltung dahinter. Das prüft `desktop/src/main/update.ts`:
 - Linux nur mit `APPIMAGE`.
 - Windows nur, wenn die App verpackt ist.
+- macOS nur mit Developer-ID-Signatur. Die App erkennt das an `app-update.yml` in ihren Ressourcen: Diese Datei mit der Adresse des Feeds legt nur der signierte Bau hinein. Ein ad-hoc signierter Bau (Fork, Entwicklerbau, die Versionen bis 0.6.15) hat sie nicht und fragt nie nach Updates. macOS würde ein Update dort ohnehin ablehnen.
 - Ein `.deb` oder Flatpak aktualisiert sich nie selbst.
 
 **IDs:**
@@ -31,7 +32,7 @@ Selbst aktualisieren sich nur Pakete ohne Paketverwaltung dahinter. Das prüft `
 apt/        signiertes APT-Repo (dists/, pool/), wolkenfunk.asc, wolkenfunk.sources, wolkenfunk_amd64.deb →
 appimage/   Wolkenfunk-X.Y.Z-x86_64.AppImage, latest-linux.yml, Wolkenfunk-x86_64.AppImage →
 windows/    Wolkenfunk-Setup-X.Y.Z.exe(.blockmap), latest.yml, Wolkenfunk-Setup.exe →
-mac/        Wolkenfunk-X.Y.Z-universal.dmg, Wolkenfunk.dmg →
+mac/        Wolkenfunk-X.Y.Z-universal.dmg, Wolkenfunk.dmg →, Wolkenfunk-X.Y.Z-universal-mac.zip(.blockmap), latest-mac.yml
 android/    wolkenfunk-X.Y.Z[-abi].apk, wolkenfunk.apk →
 latest.json neueste Version je Kanal mit Größe und SHA-256
 ```
@@ -56,7 +57,7 @@ latest.json neueste Version je Kanal mit Größe und SHA-256
       |---|---|---|
       | Linux | `desktop/scripts/release-linux.sh` | baut `.deb` und AppImage, nimmt das Paket ins APT-Repo auf, signiert, lädt hoch |
       | Android | `android/scripts/release-android.sh` | `assembleRelease`, signiert mit dem Release-Schlüssel, lädt hoch |
-      | macOS | `desktop/scripts/release-mac.sh` | synchronisiert zum Mac-Host, `npm run dist:mac` dort, holt die `.dmg`, lädt hoch |
+      | macOS | `desktop/scripts/release-mac.sh` | synchronisiert zum Mac-Host, baut dort, holt die `.dmg`, lädt hoch. Mit `MAC_SIGN=1` signiert, notarisiert und geprüft, dazu `.zip` und `latest-mac.yml` für den Updater, siehe „macOS signieren“ |
       | Windows | `desktop/scripts/release-windows.sh` | wartet auf die CI, holt die Artefakte per `gh run download`, lädt hoch |
 
    5. schreibt zum Schluss `latest.json`.
@@ -70,7 +71,7 @@ latest.json neueste Version je Kanal mit Größe und SHA-256
 8. **Prüfen:**
    - Alle festen Links liefern 200.
    - `latest.json` zeigt die neue Version.
-   - Ein installiertes AppImage bzw. Windows meldet das Update und installiert es beim Beenden.
+   - Ein installiertes AppImage, Windows oder eine signierte Mac-App meldet das Update und installiert es beim Beenden.
 
 ## Schlüssel
 
@@ -83,6 +84,7 @@ Im Repo steht kein Schlüssel und kein Passwort. Die Skripte lesen sie aus der U
 | App Bundle für Google Play signieren und hochladen | Upload-Schlüssel (eigener Keystore) und Dienstkonto für die API, beide außerhalb des Repos | dieselben `WOLKENFUNK_*`-Variablen, für diesen Bau auf den Upload-Schlüssel gesetzt |
 | Push in den mobilen Apps | Adresse des Push-Proxys (`push-proxy/`) und Firebase-Konfiguration | `TALK_PUSH_PROXY_URL` (auch in der Codemagic-Umgebung für iOS), `android/app/google-services.json` (nicht im Repo) |
 | Mac-Host für den macOS-Build | SSH-Ziel | `MAC_HOST` |
+| macOS signieren und notarisieren | Zertifikat im Schlüsselbund des Mac-Hosts, API-Schlüssel auf der Release-Maschine, siehe „macOS signieren“ | `MAC_SIGN`, `WOLKENFUNK_MAC_SIGN_ENV`, `WOLKENFUNK_ASC_ENV` |
 | Upload | SSH-Zugang zum Paket-Server | `PKG_HOST`, `PKG_REMOTE` |
 | iOS | Codemagic (App-Store-Connect-API-Key, Distribution-Zertifikat) | nur dort hinterlegt |
 | Windows signieren | GitHub-Repo: Secrets und eine Variable, siehe „Windows signieren“ | nur dort hinterlegt |
@@ -93,7 +95,7 @@ Im Repo steht kein Schlüssel und kein Passwort. Die Skripte lesen sie aus der U
 
 **Stand der Signaturen:**
 - Windows: signiert, seit `WIN_SIGN` auf `1` steht (siehe unten). Die Versionen bis 0.6.14 sind unsigniert, dort zeigt SmartScreen „Unbekannter Herausgeber“.
-- macOS: noch nicht signiert. Gatekeeper fragt beim ersten Öffnen. Das kommt mit einer Developer-ID später.
+- macOS: mit `MAC_SIGN=1` signiert und notarisiert (siehe unten). Die App öffnet sich dann ohne Umweg und aktualisiert sich selbst. Die Versionen bis 0.6.15 sind ad-hoc signiert: Dort fragt Gatekeeper beim ersten Öffnen, und wer sie hat, lädt die erste signierte Version einmal von Hand.
 
 ## Windows signieren
 
@@ -130,6 +132,55 @@ Die Windows-CI signiert mit Azure Artifact Signing (früher Trusted Signing), de
 - **SmartScreen** kann bei den ersten Downloads trotz Signatur noch warnen, bis die Signatur bekannt ist. Dann steht dort aber der Herausgeber. Schneller geht es, wenn der Installer bei Microsoft eingereicht wird: https://www.microsoft.com/wdsi/filesubmission, als Softwareentwickler.
 - **Smart App Control** (Windows 11) blockiert Bibliotheken, die weder signiert noch weit verbreitet sind. Deshalb sind auch die Bibliotheken signiert.
 - **Prüfen am Gerät:** Rechtsklick auf die `.exe` → Eigenschaften → Digitale Signaturen. Unter Linux: `osslsigncode verify Wolkenfunk-Setup-X.Y.Z.exe`.
+
+## macOS signieren
+
+`desktop/scripts/release-mac.sh` signiert die App mit einem Zertifikat „Developer ID Application“ und lässt sie von Apple notarisieren. Dann öffnet macOS sie ohne Warnung, und sie aktualisiert sich selbst. Die App bleibt ein Download von pkg.wolkenfunk.org, der Mac App Store ist ein anderer Weg.
+
+**Schalter:** `MAC_SIGN`.
+- `1`: Der Bau signiert und notarisiert. Schlägt ein Schritt oder eine Prüfung fehl, wird nichts hochgeladen.
+- Alles andere oder nicht gesetzt: Die App ist ad-hoc signiert, wie bisher, und ohne Updater. So baut auch ein Fork, ohne Zertifikat.
+
+**Werte.** Im Repo steht keiner davon. Sie kommen aus der Umgebung oder aus zwei Dateien außerhalb des Repos (`SCHLÜSSEL=Wert` je Zeile):
+
+| Datei | Variable | Inhalt |
+|---|---|---|
+| `WOLKENFUNK_MAC_SIGN_ENV` | `MAC_SIGN_SHA1` | SHA-1-Fingerabdruck des Zertifikats. Der Fingerabdruck statt des Namens, weil er eindeutig ist |
+| | `MAC_SIGN_KEYCHAIN` | Schlüsselbund auf dem Mac-Host, in dem Zertifikat und Schlüssel liegen |
+| | `MAC_SIGN_KEYCHAIN_PASSWORD` | sein Passwort |
+| `WOLKENFUNK_ASC_ENV` | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_FILE` | App-Store-Connect-API-Schlüssel des Teams, für den Notardienst |
+
+`scripts/release.sh` liest `MAC_SIGN` und die beiden Dateipfade aus der `.env`. `MAC_UPDATE_URL` (nur Umgebung) setzt eine andere Adresse für den Update-Feed als pkg.wolkenfunk.org/mac, für einen Fork oder einen Test. Die Adresse steht in der signierten App und lässt sich danach nicht mehr ändern: Ein Bau mit Testadresse darf nie veröffentlicht werden.
+
+**Auf dem Mac-Host**, einmal eingerichtet:
+- Ein eigener Schlüsselbund nur für die Signatur, getrennt vom Anmelde-Schlüsselbund. Er steht in der Suchliste.
+- `codesign` darf den Schlüssel ohne Rückfrage benutzen. Dann geht der Bau über SSH, ohne angemeldeten Benutzer am Bildschirm.
+- Das Passwort des Schlüsselbunds und der API-Schlüssel liegen nicht auf dem Mac. Das Passwort kommt bei jedem Bau über die SSH-Sitzung, der API-Schlüssel bleibt auf der Release-Maschine.
+
+**Ablauf:**
+1. **App signieren.** Das Skript entsperrt den Schlüsselbund direkt vor dem Signieren, denn ein Schlüsselbund kann sich nach einigen Minuten wieder sperren, und der Kern baut länger. electron-builder signiert mit `desktop/scripts/mac-sign-config.cjs` jedes Programm und jede Bibliothek in der App, auch unseren Kern `talk_node.node`, dann die App. Mit Hardened Runtime und Zeitstempel.
+2. **App notarisieren.** `desktop/scripts/mac-notarize.py` schickt die App als `.zip` von der Release-Maschine an Apples Notardienst und wartet auf das Urteil. Lehnt Apple ab, steht die Liste der Mängel in der Ausgabe. `xcrun stapler staple` heftet danach auf dem Mac das Ticket an die App. Damit prüft macOS sie auch ohne Netz.
+3. **Verpacken.** Erst jetzt entstehen aus der fertigen App die `.dmg` für den Download und das `.zip` mit `latest-mac.yml` für den Updater (`--prepackaged`, es wird nichts neu signiert). Beide enthalten die App mit ihrem Ticket.
+4. **`.dmg` notarisieren.** Die `.dmg` ist selbst signiert, geht ebenfalls an den Notardienst und bekommt ihr Ticket angeheftet. Sonst würde macOS beim Öffnen der geladenen Datei erst bei Apple nachfragen.
+5. **Prüfen.** `desktop/scripts/mac-verify.sh` prüft auf dem Mac die Dateien, die hochgeladen werden:
+   - `.dmg`: Signatur gültig, mit Zeitstempel, Ticket angeheftet, Gatekeeper meldet „Notarized Developer ID“.
+   - App in der `.dmg`: Signatur gültig (`codesign --verify --deep --strict`), Hardened Runtime an, Ticket angeheftet, Gatekeeper meldet „Notarized Developer ID“.
+   - Jedes Programm und jede Bibliothek in der App: für beide Prozessoren gebaut und gültig signiert, vom selben Team wie die App.
+   - `.zip`: enthält dieselbe App wie die `.dmg`, und `latest-mac.yml` nennt genau diese Datei mit ihrer Prüfsumme.
+
+**Updates:**
+- Die App fragt beim Start und alle sechs Stunden `latest-mac.yml` ab, lädt das `.zip` im Hintergrund und installiert es beim Beenden. „Nach Updates suchen“ steht in „Über Wolkenfunk“.
+- macOS (Squirrel.Mac, in Electron eingebaut) nimmt ein Update nur an, wenn es die Anforderung der laufenden App erfüllt („designated requirement“: dieselbe Bundle-ID, Developer ID desselben Teams). Ein Update mit fremder oder ad-hoc-Signatur wird abgelehnt, die laufende Version bleibt. `update.ts` meldet ein Update deshalb erst als bereit, wenn macOS es angenommen hat.
+- Der Ordner `mac/` behält die `.zip.blockmap` der letzten Versionen. Damit lädt die App nur die geänderten Teile; fehlt die Datei der installierten Version, lädt sie das ganze `.zip`.
+- Die App muss dafür an einem beschreibbaren Ort liegen, üblich in „Programme“. Aus der geöffneten `.dmg` heraus gestartet aktualisiert sie sich nicht.
+- **Wechsel des Entwicklerkontos:** Ein Update, das ein anderes Team signiert hat, lehnt die App ab. Vor einem Wechsel braucht es deshalb eine Brückenversion: noch mit dem alten Zertifikat signiert, aber mit einer eigenen Anforderung, die beide Teams zulässt (`mac.requirements` in electron-builder, eine Datei für `codesign --requirements`). Squirrel.Mac prüft das Update zweimal gegen die Anforderung der installierten App, in der App (`SQRLUpdater.m`, `verifyUpdate:fromBundle:`) und im Installationshelfer ShipIt (`SQRLInstaller.m`, `codeSignatureForBundleAtURL:` auf die installierte App). Beide lesen die Anforderung aus deren Signatur (`SQRLCodeSignature.m`, `SecCodeCopyDesignatedRequirement`). Wer die Brückenversion überspringt, installiert einmal von Hand neu.
+
+**Zu wissen:**
+- **Entitlements:** Der signierte Bau nimmt `desktop/resources/entitlements.mac.signed.plist`, ohne `disable-library-validation`. App, Electron und Kern tragen dieselbe Team-Signatur, macOS prüft also jede Bibliothek, die die App lädt. Der ad-hoc-Bau braucht die Ausnahme weiter (`entitlements.mac.plist`), weil dort kein Team steht.
+- **Wiederholen:** `SKIP_BUILD=1 MAC_SIGN=1` nimmt die Dateien, die auf dem Mac liegen. Trägt die `.dmg` ihr Ticket schon, wird sie nicht noch einmal eingereicht.
+- **Zertifikat läuft ab:** Es gilt einige Jahre. Was davor signiert und notarisiert wurde, bleibt gültig, dank Zeitstempel. Ein neues Zertifikat desselben Teams erfüllt die Anforderung der installierten Apps, Updates laufen also weiter.
+- **arm64:** Auf einem Mac-Host mit Intel-Prozessor lässt sich die arm64-Hälfte nicht starten. Sie wird dort nur an Signatur und Aufbau geprüft.
+- **Prüfen am Gerät:** `spctl -a -vv -t open --context context:primary-signature Wolkenfunk.dmg` und `spctl -a -vv /Applications/Wolkenfunk.app`.
 
 ## Icons und Screenshots
 - **Icons:** `python3 design/icon/build-icons.py` erzeugt alle Icons aus `design/icon/wolkenfunk-symbolic.svg`: Desktop, Tray, Android, iOS und Webseite. Die Ergebnisse sind eingecheckt, der Build braucht kein Werkzeug.

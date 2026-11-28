@@ -126,7 +126,7 @@ Hier wählt und testet man Mikrofon, Lautsprecher und Kamera. Dieselbe Wahl steh
 
 - **App-Icon** 64 und „Wolkenfunk“.
 - Darunter „Version X.Y.Z“ und gedämpft „Kern X.Y.Z“.
-- **„Nach Updates suchen“** gibt es nur im AppImage und unter Windows (wo `update.ts` aktiv ist):
+- **„Nach Updates suchen“** gibt es nur im AppImage, unter Windows und in der signierten Mac-App (wo `update.ts` aktiv ist):
   - Während der Suche steht dort „Suche …“.
   - Danach „Wolkenfunk ist aktuell“ oder der vorhandene Ablauf „Update bereit“.
 - **Links**, die im Browser öffnen:

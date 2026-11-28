@@ -40,6 +40,8 @@ load_env() {
   done
 }
 load_env MAC_HOST WOLKENFUNK_KEYSTORE WOLKENFUNK_KEYSTORE_PASSWORD WOLKENFUNK_KEY_ALIAS WOLKENFUNK_KEY_PASSWORD TALK_PUSH_PROXY_URL
+# The switch of the signed macOS build and the two files that hold its keys (release-mac.sh).
+load_env MAC_SIGN WOLKENFUNK_MAC_SIGN_ENV WOLKENFUNK_ASC_ENV
 
 # --- Checks ------------------------------------------------------------------------------
 step "checks"
