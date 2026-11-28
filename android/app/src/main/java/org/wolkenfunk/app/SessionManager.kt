@@ -325,6 +325,11 @@ class SessionManager(private val context: Context) {
      * room list. Declared up here because the `init` block below already hands the chats over.
      */
     private val lastSent = ConcurrentHashMap<String, Long>()
+    /**
+     * An account could not be read at this start (keystore): its chats are missing here, but
+     * not gone. The share targets stay as the last start left them.
+     */
+    private var accountsUnreadable = false
 
     private val _roomsTick = MutableStateFlow(0)
     /** Counts the chat lists of all accounts: the chat picker shows any of them. */
@@ -347,7 +352,10 @@ class SessionManager(private val context: Context) {
             when (val pw = store.password(entry.id)) {
                 is Secret.Present -> startRuntime(entry, pw.value)
                 // Not readable now (keystore): nothing is deleted, the next start tries again.
-                Secret.Unreadable -> Log.w(TAG, "account ${entry.id} not readable, not started")
+                Secret.Unreadable -> {
+                    Log.w(TAG, "account ${entry.id} not readable, not started")
+                    accountsUnreadable = true
+                }
                 Secret.Missing -> Log.w(TAG, "account ${entry.id} without password, not started")
             }
         }
@@ -1893,6 +1901,7 @@ class SessionManager(private val context: Context) {
      * publishes a change. Main thread.
      */
     private fun refreshShortcuts(now: Boolean = false) {
+        if (accountsUnreadable) return
         val all = runtimes.values.flatMap { rt ->
             rt.rooms.map { r ->
                 val key = Notifications.chatKey(rt.id, r.token)
