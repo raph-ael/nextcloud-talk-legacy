@@ -13,7 +13,7 @@ Geteilt wird immer in genau einen Chat. Mehrere Chats auf einmal gibt es nicht.
 |---|---|
 | Arten | Text und Links (`text/plain`), Bilder, Videos, Audio und jede andere Datei, auch mehrere auf einmal (`SEND` und `SEND_MULTIPLE`). |
 | Text | Es zählt `EXTRA_TEXT`. Der Betreff (`EXTRA_SUBJECT`) wird nicht verwendet. |
-| Dateien | Nur `content://`-Adressen. Alles andere (`file://` und der Rest) wird nicht gelesen: Sonst könnte eine fremde App Wolkenfunks eigene Dateien zum Senden unterschieben. |
+| Dateien | Nur `content://`-Adressen. Alles andere (`file://` und der Rest) wird nicht gelesen, ebenso keine Adresse, die auf Wolkenfunks eigenen Dateianbieter zeigt: Sonst könnte eine fremde App Wolkenfunks eigene Dateien zum Senden unterschieben. |
 | Nichts Brauchbares | Enthält das Geteilte weder Text noch eine lesbare Adresse, zeigt die App „Das lässt sich nicht teilen“ und schließt. |
 | Anzahl und Größe | Die App setzt keine Grenze. Größe und Speicherplatz entscheidet der Server (`docs/attachments.md`). |
 
@@ -40,10 +40,10 @@ Ein Tipp auf „Wolkenfunk“ im Teilen-Menü öffnet die Auswahl. Ein Tipp auf 
 | Punkt | Regel |
 |---|---|
 | Titel | „Senden an“, links ✕ „Abbrechen“. Abbrechen und Zurück schließen, es wird nichts gesendet. |
-| Liste | Die Chats des gewählten Kontos in der Reihenfolge der Chatliste (Favoriten zuerst, dann jüngste Aktivität), ohne Abschnitte. Je Zeile Avatar und Name. Archivierte Chats stehen nur in den Suchtreffern. |
+| Liste | Die Chats des gewählten Kontos, Favoriten zuerst, dann nach jüngster Aktivität, ohne Abschnitte. Das gilt auch, wenn die Chatliste nach Namen sortiert ist. Je Zeile Avatar und Name. Archivierte Chats stehen nur in den Suchtreffern, dort am Ende. |
 | Nicht dabei | Chats, in die man nicht schreiben darf. |
 | Suche | Suchfeld oben, filtert nach dem Namen wie die Chatliste (`docs/search.md`). Nachrichten-Treffer gibt es hier nicht. Ohne Treffer: „Keine Chats gefunden“. |
-| Mehrere Konten | Ab zwei Konten steht über der Liste die Kontowahl mit den Kontozeilen aus `docs/accounts.md`. Vorgewählt ist das aktive Konto. Die Wahl ändert das aktive Konto nicht. |
+| Mehrere Konten | Ab zwei Konten stehen die Kontozeilen aus `docs/accounts.md` als erste Zeilen der Liste, mit Haken am gewählten Konto. Sie bleiben auch beim Suchen stehen. Vorgewählt ist das aktive Konto. Die Wahl ändert das aktive Konto nicht. |
 | Antippen | Ein Tipp auf einen Chat geht zum nächsten Schritt. Es gibt keine Mehrfachauswahl. |
 | Nicht angemeldet | Statt der Liste „Melde dich zuerst in Wolkenfunk an“ und der Knopf „Wolkenfunk öffnen“. Es wird nichts gesendet und nichts aufgehoben. |
 | Ziel gibt es nicht mehr | Führt ein Ziel aus dem Teilen-Menü zu einem Chat oder Konto, das es nicht mehr gibt, zeigt die App „Diesen Chat gibt es nicht mehr“ und öffnet die Auswahl. |
@@ -53,15 +53,15 @@ Ein Tipp auf „Wolkenfunk“ im Teilen-Menü öffnet die Auswahl. Ein Tipp auf 
 |---|---|
 | Nur Text | Der Chat öffnet sich in der App, der Text steht im Eingabefeld. Steht dort schon etwas (Entwurf), bleibt es, und der Text kommt in einer neuen Zeile dahinter. Gesendet wird erst mit dem Senden-Knopf. Das gilt auch, wenn der Chat schon offen war. |
 | Genau ein Bild | Der Sendebildschirm für Bilder: Vorschau, „An: {Chat}“, Beschreibung. Das Bild geht wie aus der Galerie raus, verkleinert und ohne Metadaten. |
-| Alles andere (Video, Audio, Datei, mehrere) | Der Sendebildschirm für Dateien aus `docs/attachments.md`: je Datei eine Zeile mit ✕, Beschreibung an der letzten. Bilder darin gehen wie aus der Galerie raus, alles andere unverändert. |
+| Alles andere (Video, Audio, Datei, mehrere) | Der Sendebildschirm für Dateien aus `docs/attachments.md`: je Datei eine Zeile mit ✕, Beschreibung an der letzten. Unter dem Titel steht hier zusätzlich „An: {Chat}“. Bilder darin gehen wie aus der Galerie raus, alles andere unverändert. |
 | Datei und Text zusammen | Der Text steht als Beschreibung vorbelegt und lässt sich ändern. |
 
-Als Bild zählt hier `image/*` außer `image/gif` und `image/svg+xml`. Diese beiden gehen unverändert als Datei.
+Als Bild zählt hier `image/*` außer `image/gif` und `image/svg+xml`, wenn das Gerät es dekodieren kann. Alles andere mit `image/*` (GIF, SVG, und was sich nicht dekodieren lässt, etwa TIFF oder Rohformate) geht unverändert als Datei, also in voller Größe und mit seinen Metadaten, wie über „Datei“.
 
 - **Kein Zitat:** Geteiltes hängt nie an einer Antwort.
 - **Nicht lesbar:** „Datei konnte nicht gelesen werden“, die übrigen bleiben in der Liste, nichts ist gesendet (`docs/attachments.md`).
 - **Nach dem Senden** schließt das Teilen, und die App öffnet den Chat in seinem Konto. Die Nachricht steht dort als ausstehende Blase mit Fortschritt. Ohne Netz wartet sie („Wartet auf Netz …“).
-- **Anderes Konto:** Gesendet wird im gewählten Konto, auch wenn ein anderes aktiv ist. Danach wechselt die App dorthin. Ist der Wechsel wegen eines laufenden Anrufs gesperrt (`docs/accounts.md`), bleibt die App, wo sie ist, und das Teilen schließt mit „Gesendet an {Chat}“. Bei geteiltem Text steht er dann als Entwurf in dem Chat.
+- **Anderes Konto:** Gesendet wird im gewählten Konto, auch wenn ein anderes aktiv ist. Danach wechselt die App dorthin. Ist der Wechsel wegen eines laufenden Anrufs gesperrt (`docs/accounts.md`), bleibt die App, wo sie ist, und das Teilen schließt mit „Gesendet an {Chat}“. Geteilter Text ist dann nicht gesendet: Er steht als Entwurf in dem Chat, und die Meldung lautet „Als Entwurf in {Chat} abgelegt“.
 - **Fehlgeschlagen:** Es gelten die Regeln des Postausgangs, samt Benachrichtigung „Nicht gesendet“.
 
 ### Test
