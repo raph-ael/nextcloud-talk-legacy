@@ -84,7 +84,8 @@
       "minimumSystemVersion": "12.0",
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Für Anrufe und zum Aufnehmen von Sprachnachrichten.",
-        "NSCameraUsageDescription": "Für Videoanrufe."
+        "NSCameraUsageDescription": "Für Videoanrufe.",
+        "NSLocalNetworkUsageDescription": "Für Anrufe mit Geräten im selben Netzwerk."
       }
     },
     "win": {

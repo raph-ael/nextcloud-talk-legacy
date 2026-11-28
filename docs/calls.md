@@ -527,6 +527,26 @@ Den Anruf-Knopf im Chat-Kopf gibt es nur bei Einzelchats (`roomType` 1), Gruppen
 **Desktop:** Anrufansicht im Hauptfenster, eingehende Anrufe als Leiste mit Klingelton,
 Tray bzw. Menüleiste damit es klingeln kann.
 
+**macOS, Dialog „lokales Netzwerk“:** macOS fragt „Darf „Wolkenfunk“ nach Geräten in lokalen
+Netzwerken suchen?“, sobald die App ein Gerät im eigenen Netz anspricht, und sperrt den Zugriff
+bis zur Antwort. Der Text unter der Frage kommt aus `NSLocalNetworkUsageDescription`
+(`mac.extendInfo` in `desktop/package.json`).
+- **Was zählt:** ein anderer Rechner im selben Subnetz, eine Adresse aus 169.254.0.0/16,
+  Multicast und Broadcast. Der Router (auch als DNS-Server) und alles hinter ihm zählen nicht.
+- **Anrufe über den Signaling-Server brauchen die Freigabe nicht:** Ton und Bild laufen über den
+  Server. Gemessen mit „Nicht erlauben“ (Schalter unter Systemeinstellungen → Datenschutz &
+  Sicherheit → Lokales Netzwerk aus): Der Anruf verbindet wie sonst.
+- **Gebraucht wird sie,** wenn Nextcloud, Signaling- oder TURN-Server oder die Gegenstelle selbst
+  im eigenen Subnetz stehen (Server zu Hause). Ohne Freigabe erreicht die App sie nicht.
+- **Offen:** In einem Test erschien der Dialog beim ersten Anruf, obwohl kein Ziel im eigenen
+  Netz beteiligt war. In neun weiteren Anrufen ließ sich das nicht wiederholen, auch nicht mit
+  einer Kopie der App, die macOS noch nie gefragt hatte. Ausgeschlossen sind als Auslöser die
+  Kandidaten von Schnittstellen ohne Router (169.254.x.x, sie scheitern am Routing), der Start
+  von Mikrofon und Wiedergabe und DNS.
+- **Messen:** `tcpdump -i pktap -k INPD` zeigt je Paket den Prozess. Vor der Antwort schreibt
+  macOS „Got local network blocked notification“ ins Log, danach nicht mehr; bei „Nicht erlauben“
+  bleibt für TCP die Kernel-Zeile „tcp drop outgoing … reason: NECP“.
+
 ## Tests
 
 - **Bot-Gegenstelle:** `talk-cli call …` (Feature `call-bot`) ruft an, nimmt an, sendet
