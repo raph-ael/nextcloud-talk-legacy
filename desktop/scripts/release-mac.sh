@@ -27,7 +27,9 @@
 # (WOLKENFUNK_ASC_ENV).
 #
 # Set the version with scripts/set-version.sh first: a version that is already published (with
-# other content) is refused.
+# other content) is refused. REPLACE_PUBLISHED=1 lifts that for one deliberate run (how the first
+# signed build took the place of the ad-hoc one of the same version); the checksum of that
+# version changes then.
 # MAC_HOST (user@host) comes from the environment or from the .env file (WOLKENFUNK_ENV, default
 # .env in the repository root); MAC_DIR is the checkout on the Mac (default repos/wolkenfunk-desktop).
 set -euo pipefail
@@ -166,8 +168,11 @@ if [ "${DRY_RUN:-0}" != 1 ]; then
   if ssh "$HOST" test -d "$REMOTE/mac"; then rsync -a --delete "$HOST:$REMOTE/mac/" "$STAGE/"; else find "$STAGE" -mindepth 1 -delete; fi
 fi
 if [ -e "$STAGE/$DMG" ] && ! cmp -s "$STAGE/$DMG" "dist/$DMG"; then
-  echo "$DMG is already published with different content; set a new version" >&2
-  exit 1
+  if [ "${REPLACE_PUBLISHED:-0}" != 1 ]; then
+    echo "$DMG is already published with different content; set a new version" >&2
+    exit 1
+  fi
+  echo "REPLACE_PUBLISHED=1: $DMG replaces the published file of the same version" >&2
 fi
 
 # Versioned files, fixed link for the download page, checksums, the last $KEEP versions. The

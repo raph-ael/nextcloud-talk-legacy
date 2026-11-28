@@ -182,20 +182,13 @@
       <section class="dl" id="mac" data-pkg="https://pkg.wolkenfunk.org/mac/Wolkenfunk.dmg" aria-labelledby="h-mac">
         <h2 id="h-mac"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 19h19"/></svg>macOS</h2>
         <div class="dl-body">
-          <p>Für macOS 12 oder neuer, auf Intel und Apple Silicon. Öffne die <code>.dmg</code> und ziehe Wolkenfunk in den Ordner „Programme“.</p>
+          <p>Für macOS 12 oder neuer, auf Intel und Apple Silicon. Öffne die <code>.dmg</code> und ziehe Wolkenfunk in den Ordner „Programme“. Danach aktualisiert sich Wolkenfunk selbst.</p>
           <p class="dl-act"><a class="button ready" href="https://pkg.wolkenfunk.org/mac/Wolkenfunk.dmg"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Wolkenfunk.dmg</a><span class="button soon off">Bald verfügbar</span><span class="ver" data-version-of="https://pkg.wolkenfunk.org/mac/Wolkenfunk.dmg"></span></p>
-          <!-- Wortlaut aus macOS 26 (Tahoe), aufgenommen von desktop-macos. -->
           <div class="callout">
-            <strong>macOS blockiert den ersten Start</strong>
-            <p>Wolkenfunk ist noch nicht von Apple beglaubigt. Beim ersten Start meldet macOS deshalb „„Wolkenfunk“ nicht geöffnet“.</p>
-            <ol>
-              <li>Klicke auf <strong>„Fertig“</strong>. Der blaue Knopf „In den Papierkorb legen“ löscht die App.</li>
-              <li>Öffne Systemeinstellungen › Datenschutz &amp; Sicherheit und scrolle zum Abschnitt „Sicherheit“.</li>
-              <li>Klicke bei „„Wolkenfunk“ wurde blockiert, um deinen Mac zu schützen.“ auf „Dennoch öffnen“ und bestätige mit deinem Passwort oder Touch ID.</li>
-            </ol>
-            <p>Das ist nur beim ersten Mal nötig.</p>
+            <strong>macOS fragt beim ersten Öffnen einmal nach</strong>
+            <p>Wolkenfunk ist signiert und von Apple auf Schadsoftware geprüft. Beim ersten Öffnen fragt macOS, ob du die aus dem Internet geladene App öffnen möchtest. Klicke auf „Öffnen“.</p>
           </div>
-          <p class="note">Updates gibt es unter macOS vorerst nicht automatisch: Lade für eine neue Version die <code>.dmg</code> erneut und ersetze die App im Ordner „Programme“.</p>
+          <p class="note">Hast du Wolkenfunk vor dem 28. November 2026 geladen? Diese Versionen aktualisieren sich noch nicht selbst: Lade die <code>.dmg</code> einmal neu und ersetze die App im Ordner „Programme“.</p>
           <details class="fold">
             <summary>Prüfsummen</summary>
             <p class="ready" data-pkg="https://pkg.wolkenfunk.org/mac/SHA256SUMS">Prüfsummen: <a href="https://pkg.wolkenfunk.org/mac/SHA256SUMS">SHA256SUMS</a></p>
@@ -283,7 +276,7 @@ sudo apt update &amp;&amp; sudo apt install wolkenfunk</code></pre>
               <thead><tr><th scope="col">Variante</th><th scope="col">So kommen neue Versionen</th></tr></thead>
               <tbody>
                 <tr><th scope="row">Windows</th><td>automatisch: im Hintergrund geladen, beim Beenden installiert</td></tr>
-                <tr><th scope="row">macOS</th><td>vorerst von Hand: neue <code>.dmg</code> laden</td></tr>
+                <tr><th scope="row">macOS</th><td>automatisch: im Hintergrund geladen, beim Beenden installiert</td></tr>
                 <tr><th scope="row">Debian und Ubuntu</th><td>mit den Systemupdates, über die Paketquelle</td></tr>
                 <tr><th scope="row">AppImage</th><td>automatisch: im Hintergrund geladen, beim Beenden installiert</td></tr>
                 <tr><th scope="row">Flathub</th><td>über Flathub bzw. das Software-Center</td></tr>

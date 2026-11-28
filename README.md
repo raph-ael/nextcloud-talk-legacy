@@ -35,7 +35,7 @@ Die App spricht nur mit deinem Server: kein zusätzliches Konto, kein Tracking.
 | System | Download | Läuft auf | Updates |
 |---|---|---|---|
 | **Windows** | [Wolkenfunk-Setup.exe](https://pkg.wolkenfunk.org/windows/Wolkenfunk-Setup.exe) | Windows 10 und 11, 64-Bit | automatisch |
-| **macOS** | [Wolkenfunk.dmg](https://pkg.wolkenfunk.org/mac/Wolkenfunk.dmg) | macOS 12 oder neuer, Intel und Apple Silicon | von Hand: neue `.dmg` laden |
+| **macOS** | [Wolkenfunk.dmg](https://pkg.wolkenfunk.org/mac/Wolkenfunk.dmg) | macOS 12 oder neuer, Intel und Apple Silicon | automatisch |
 | **Debian, Ubuntu** | [wolkenfunk_amd64.deb](https://pkg.wolkenfunk.org/apt/wolkenfunk_amd64.deb) | ab Debian 12 und Ubuntu 22.04, x86_64 | mit den Systemupdates |
 | **Linux allgemein** | [Wolkenfunk-x86_64.AppImage](https://pkg.wolkenfunk.org/appimage/Wolkenfunk-x86_64.AppImage) | alle Distributionen, x86_64 | automatisch |
 | **Android** | [wolkenfunk.apk](https://pkg.wolkenfunk.org/android/wolkenfunk.apk) | Android 8 oder neuer | von Hand: neue APK darüber installieren |
@@ -43,9 +43,8 @@ Die App spricht nur mit deinem Server: kein zusätzliches Konto, kein Tracking.
 
 Die Links zeigen immer auf die neueste Version. Flathub ist in Vorbereitung.
 
-Wolkenfunk ist noch in Entwicklung, das hier sind frühe Testversionen. macOS warnt beim ersten
-Start, weil das Paket noch nicht signiert ist. Windows kann nachfragen, solange die Signatur neu
-ist. So kommst du daran vorbei:
+Wolkenfunk ist noch in Entwicklung, das hier sind frühe Testversionen. Die Pakete für Windows und
+macOS sind signiert. Windows kann trotzdem nachfragen, solange die Signatur neu ist:
 
 <details>
 <summary><b>Windows</b></summary>
@@ -61,14 +60,12 @@ Prüfsummen: [SHA256SUMS](https://pkg.wolkenfunk.org/windows/SHA256SUMS)
 <details>
 <summary><b>macOS</b></summary>
 
-Öffne die `.dmg` und ziehe Wolkenfunk in den Ordner „Programme“. Beim ersten Start meldet macOS
-„„Wolkenfunk“ nicht geöffnet“:
+Öffne die `.dmg` und ziehe Wolkenfunk in den Ordner „Programme“. Die App ist signiert und von Apple
+auf Schadsoftware geprüft. Beim ersten Öffnen fragt macOS einmal, ob du die aus dem Internet
+geladene App öffnen möchtest. Danach aktualisiert sich Wolkenfunk selbst.
 
-1. Klicke auf „Fertig“. Der blaue Knopf „In den Papierkorb legen“ löscht die App.
-2. Öffne Systemeinstellungen › Datenschutz & Sicherheit und scrolle zum Abschnitt „Sicherheit“.
-3. Klicke bei „„Wolkenfunk“ wurde blockiert“ auf „Dennoch öffnen“ und bestätige mit Passwort oder Touch ID.
-
-Das ist nur beim ersten Mal nötig.
+Hast du Wolkenfunk vor dem 28. November 2026 geladen? Diese Versionen aktualisieren sich noch
+nicht selbst: Lade die `.dmg` einmal neu und ersetze die App im Ordner „Programme“.
 
 Prüfsummen: [SHA256SUMS](https://pkg.wolkenfunk.org/mac/SHA256SUMS)
 </details>
