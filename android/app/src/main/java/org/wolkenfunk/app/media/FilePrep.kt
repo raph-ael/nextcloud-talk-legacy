@@ -64,3 +64,22 @@ fun prepareFile(context: Context, picked: PickedFile): PreparedFile {
         throw e
     }
 }
+
+/**
+ * Sharing from another app (docs/sharing.md „Nach der Wahl“): an image type goes out like a picture
+ * from the gallery, except GIF and SVG, which stay files.
+ */
+fun sendsAsImage(mime: String?): Boolean =
+    mime != null && mime.startsWith("image/") && mime != "image/gif" && mime != "image/svg+xml"
+
+/**
+ * Whether the device can decode the image behind [uri] (its header says so). What it cannot
+ * (TIFF, raw formats) is shared unchanged as a file. Throws when the address cannot be read.
+ * Blocking: call off the main thread.
+ */
+fun decodableImage(context: Context, uri: Uri): Boolean {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val input = context.contentResolver.openInputStream(uri) ?: error("cannot open $uri")
+    input.use { BitmapFactory.decodeStream(it, null, bounds) }
+    return bounds.outWidth > 0 && bounds.outHeight > 0
+}

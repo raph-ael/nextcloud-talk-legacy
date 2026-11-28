@@ -64,12 +64,21 @@ import org.wolkenfunk.app.media.PickedFile
 import org.wolkenfunk.app.media.decodeSampled
 import org.wolkenfunk.app.media.describeFile
 
-/** Full-screen preview of a photo before sending, with a caption field (Signal's media send screen). */
+/**
+ * Full-screen preview of a photo before sending, with a caption field (Signal's media send screen).
+ * [initialCaption]: text shared along with the picture (docs/sharing.md), free to change.
+ */
 @Composable
-fun MediaSendScreen(uri: Uri, roomName: String, onClose: () -> Unit, onSend: (caption: String) -> Unit) {
+fun MediaSendScreen(
+    uri: Uri,
+    roomName: String,
+    onClose: () -> Unit,
+    initialCaption: String = "",
+    onSend: (caption: String) -> Unit,
+) {
     val context = LocalContext.current
     val colors = LocalTalkColors.current
-    var caption by rememberSaveable { mutableStateOf("") }
+    var caption by rememberSaveable { mutableStateOf(initialCaption) }
     val image by produceState<ImageBitmap?>(null, uri) {
         value = withContext(Dispatchers.IO) { runCatching { decodeSampled(context, uri, 2048)?.asImageBitmap() }.getOrNull() }
     }
@@ -148,6 +157,9 @@ fun MediaSendScreen(uri: Uri, roomName: String, onClose: () -> Unit, onSend: (ca
  * „Datei senden“ (docs/attachments.md): the chosen files with name, size and ✕, a field for the
  * description and the send button. [send] copies and queues them and reports the ones it
  * could not read; those leave the list, the rest stays. Without a file the screen closes.
+ *
+ * Sharing from another app (docs/sharing.md) names the chat ([roomName], „An: …“ below the
+ * title) and may bring the description along ([initialCaption]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,10 +168,12 @@ fun FileSendScreen(
     onClose: () -> Unit,
     send: (files: List<PickedFile>, caption: String, done: (unreadable: List<Uri>) -> Unit) -> Unit,
     onSent: () -> Unit,
+    roomName: String? = null,
+    initialCaption: String = "",
 ) {
     val context = LocalContext.current
     val colors = LocalTalkColors.current
-    var caption by rememberSaveable { mutableStateOf("") }
+    var caption by rememberSaveable { mutableStateOf(initialCaption) }
     var files by remember(uris) { mutableStateOf<List<PickedFile>?>(null) }
     var sending by remember { mutableStateOf(false) }
     LaunchedEffect(uris) {
@@ -189,6 +203,20 @@ fun FileSendScreen(
                 )
             },
         )
+        if (roomName != null) {
+            Text(
+                "An: $roomName",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.chip)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(list.orEmpty(), key = { it.uri.toString() }) { f ->
                 Row(

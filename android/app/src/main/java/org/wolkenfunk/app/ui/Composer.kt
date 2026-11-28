@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -176,6 +177,15 @@ fun Composer(
     /** Every change of the field passes here: deleting backwards behind a mention takes it as a whole. */
     fun setField(v: TextFieldValue) {
         val next = deleteWholeMention(field, v, fieldPicks)
+        if (editing != null) editValue = next else value = next
+    }
+    // Text shared from another app (docs/sharing.md „Nur Text“) lands here like typed text:
+    // behind what stands there, in a new line; while editing, in the text being edited.
+    val shared by sessions.sharedText.collectAsState()
+    LaunchedEffect(token, shared[sessions.sharedTextKey(token)]) {
+        val text = sessions.takeSharedText(token) ?: return@LaunchedEffect
+        val joined = if (field.text.isBlank()) text else "${field.text}\n$text"
+        val next = TextFieldValue(joined, TextRange(joined.length))
         if (editing != null) editValue = next else value = next
     }
     val editText = editValue.text.trim()

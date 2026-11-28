@@ -5,6 +5,8 @@ compose-bom = "2025.06.01"
 activity-compose = "1.10.1"
 lifecycle = "2.9.4"
 core-ktx = "1.16.0"
+# Chats of the share sheet on Android 8 and 9 (docs/sharing.md).
+sharetarget = "1.2.0"
 jna = "5.17.0"
 icons = "1.7.8"
 profileinstaller = "1.4.1"
@@ -19,6 +21,7 @@ google-services = "4.5.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
+androidx-sharetarget = { module = "androidx.sharetarget:sharetarget", version.ref = "sharetarget" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }

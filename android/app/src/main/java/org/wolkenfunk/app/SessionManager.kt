@@ -33,6 +33,10 @@ import org.wolkenfunk.app.media.PreparedImage
 import org.wolkenfunk.app.media.prepareFile
 import org.wolkenfunk.app.media.decodeSampled
 import org.wolkenfunk.app.media.prepareImage
+import org.wolkenfunk.app.media.decodableImage
+import org.wolkenfunk.app.media.sendsAsImage
+import org.wolkenfunk.app.share.ChatShortcuts
+import org.wolkenfunk.app.share.ShareTarget
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import uniffi.talk_ffi.CallIceCandidate
@@ -314,6 +318,26 @@ class SessionManager(private val context: Context) {
     /** WebRTC for the core; one per process, handed to every session. */
     private val media = WebRtcMediaEngine(context, MediaReportsImpl(), calls)
 
+    /** The chats the system offers as share targets and app shortcuts (docs/sharing.md). */
+    private val shortcuts = ChatShortcuts(context, scope) { account, room, dark -> shortcutAvatar(account, room, dark) }
+    /**
+     * When something was last sent from here, by account and chat (unix seconds): ahead of the
+     * room list. Declared up here because the `init` block below already hands the chats over.
+     */
+    private val lastSent = ConcurrentHashMap<String, Long>()
+
+    private val _roomsTick = MutableStateFlow(0)
+    /** Counts the chat lists of all accounts: the chat picker shows any of them. */
+    val roomsTick: StateFlow<Int> = _roomsTick
+
+    /**
+     * Shared text on its way into the input field of its chat, by account and chat. The field
+     * takes it as soon as it is there, also when the chat is open already; until then it
+     * waits like a draft, as long as the app lives.
+     */
+    private val _sharedText = MutableStateFlow<Map<String, String>>(emptyMap())
+    val sharedText: StateFlow<Map<String, String>> = _sharedText
+
     /** Video of the running call (received per peer, our camera). */
     val callVideo: CallVideo get() = media
 
@@ -329,6 +353,7 @@ class SessionManager(private val context: Context) {
         }
         val first = store.activeId()?.let { runtimes[it] } ?: runtimes.values.firstOrNull()
         if (first == null) _state.update { it.copy(session = SessionState.LOGGED_OUT) } else activate(first)
+        refreshShortcuts()
         // Network back: retry waiting messages right away instead of after the backoff.
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         connectivity?.registerDefaultNetworkCallback(
@@ -370,6 +395,8 @@ class SessionManager(private val context: Context) {
                 for (rt in runtimes.values) rt.session.networkChanged()
                 val st = _state.value
                 st.activeToken?.let { MessageNotifications.cancel(context, st.accountId, it) }
+                // In front the system takes every update: one it refused in the background goes now.
+                refreshShortcuts()
             }
         })
     }
@@ -597,6 +624,10 @@ class SessionManager(private val context: Context) {
         // The UI leaves the account first, so nothing calls into it any more.
         runtimes = runtimes - rt.id
         drafts.keys.removeAll { it.startsWith("${rt.id}|") }
+        _sharedText.update { m -> m.filterKeys { !it.startsWith("${rt.id}|") } }
+        lastSent.keys.removeAll { it.startsWith("${rt.id}|") }
+        // Its chats leave the share sheet and the app shortcuts at once (docs/sharing.md „Abmelden“).
+        refreshShortcuts(now = true)
         if (active === rt) {
             voice.cancel()
             voice.player.stop()
@@ -846,6 +877,7 @@ class SessionManager(private val context: Context) {
         if (body.isNotEmpty()) {
             rt.session.enqueueText(token, body, emptyList(), null, newReferenceId())
             OutboxWorker.schedule(context)
+            noteSent(rt.id, token)
         }
         MessageNotifications.replied(context, account, token, body)
     }
@@ -1097,6 +1129,8 @@ class SessionManager(private val context: Context) {
                     publishAccounts()
                 }
                 if (active === rt) onRooms(rt, event.rooms)
+                _roomsTick.update { it + 1 }
+                refreshShortcuts()
                 // Read elsewhere without a deletion from the server reaching us.
                 val read = event.rooms.filter { it.unreadMessages == 0L }.mapTo(HashSet()) { it.token }
                 launch(Dispatchers.Default) { MessageNotifications.reconcile(context, rt.id, read) }
@@ -1772,6 +1806,7 @@ class SessionManager(private val context: Context) {
         clearUnreadLine()
         s.enqueueText(token, text, mentions, replyTo?.toReply(), newReferenceId())
         OutboxWorker.schedule(context)
+        noteSent(_state.value.accountId, token)
     }
 
     // --- mentions (docs/mentions.md) -----------------------------------------------------
@@ -1797,6 +1832,82 @@ class SessionManager(private val context: Context) {
     fun setDraft(token: String, draft: TextDraft?) {
         val key = "${(active ?: return).id}|$token"
         if (draft == null) drafts.remove(key) else drafts[key] = draft
+    }
+
+    // --- sharing from other apps (docs/sharing.md) ----------------------------------------
+
+    /** Hands [text] to the input field of that chat; nothing is sent, no account switched. */
+    fun shareText(account: String, token: String, text: String) {
+        val key = Notifications.chatKey(account, token)
+        _sharedText.update { m -> m + (key to (m[key]?.let { "$it\n$text" } ?: text)) }
+    }
+
+    /** Key of a chat of the shown account in [sharedText]. */
+    fun sharedTextKey(token: String): String = Notifications.chatKey(_state.value.accountId, token)
+
+    /** The input field of the shown account's chat [token] takes what waits for it. */
+    fun takeSharedText(token: String): String? {
+        val key = sharedTextKey(token)
+        var taken: String? = null
+        _sharedText.update { m ->
+            taken = m[key]
+            if (taken == null) m else m - key
+        }
+        return taken
+    }
+
+    /** One may write there, and it is neither the changelog nor a former one-to-one chat. */
+    private fun shareable(room: RoomView) = !room.readOnly && room.canChat && room.roomType.toInt() !in setOf(4, 5)
+
+    /**
+     * The chats of [account] one can share into („Chat wählen“): favourites first, then by
+     * latest activity, whatever the chat list's order is. A search filters by name like the
+     * chat list and also finds archived chats, which stand at the end.
+     */
+    fun shareRooms(account: String, query: String): List<RoomView> {
+        val rt = runtimes[account] ?: return emptyList()
+        val q = query.trim()
+        val found = if (q.isEmpty()) {
+            rt.rooms.filter { !it.isArchived }
+        } else {
+            // A chat may stand in several sections.
+            rt.session.roomSections(q, null, false).flatMap { it.rooms }.distinctBy { it.token }
+        }
+        return found.filter(::shareable)
+            .sortedWith(compareBy<RoomView> { it.isArchived }.thenByDescending { it.isFavorite }.thenByDescending { it.lastActivity })
+    }
+
+    /** The chat behind a share target, if one can still write there. */
+    fun shareRoom(account: String, token: String): RoomView? =
+        runtimes[account]?.rooms?.find { it.token == token }?.takeIf(::shareable)
+
+    /** Own message queued: its chat moves to the front of the share targets. */
+    private fun noteSent(account: String, token: String) {
+        lastSent[Notifications.chatKey(account, token)] = System.currentTimeMillis() / 1000
+        refreshShortcuts()
+    }
+
+    /**
+     * Hands the system the chats with the latest activity over all accounts („Chats im
+     * Teilen-Menü“): not archived, writable. [ChatShortcuts] slows this down and only
+     * publishes a change. Main thread.
+     */
+    private fun refreshShortcuts(now: Boolean = false) {
+        val all = runtimes.values.flatMap { rt ->
+            rt.rooms.map { r ->
+                val key = Notifications.chatKey(rt.id, r.token)
+                ShareTarget(rt.id, r, maxOf(r.lastActivity, lastSent[key] ?: 0))
+            }
+        }
+        val targets = all.filter { !it.room.isArchived && shareable(it.room) }.sortedByDescending { it.activity }
+        shortcuts.update(targets, all.mapTo(HashSet()) { it.id }, now)
+    }
+
+    /** Picture of a chat for its shortcut; `null`: none (initials), or „Notizen an mich“. */
+    private suspend fun shortcutAvatar(account: String, room: RoomView, dark: Boolean): Bitmap? {
+        if (room.roomType.toInt() == 6 || account !in runtimes) return null
+        val image = withTimeoutOrNull(SHORTCUT_AVATAR_WAIT_MS) { avatar(room.token, room.avatarVersion, dark, account) }
+        return image?.asAndroidBitmap()
     }
 
     private fun MessageView.toReply() = ReplyPreview(id, author, text, isOwn, attachment, location)
@@ -1880,6 +1991,7 @@ class SessionManager(private val context: Context) {
                 return@launch
             }
             OutboxWorker.schedule(context)
+            noteSent(rt.id, token)
         }
     }
 
@@ -1907,16 +2019,39 @@ class SessionManager(private val context: Context) {
      * folder, then queues them in the given order, the quote on the first and [caption] on the
      * last one. If one cannot be read nothing is queued: [onDone] gets the unreadable ones, so
      * the send screen keeps the rest. Runs in the manager's scope, [onDone] on the main thread.
+     *
+     * Sharing from another app (docs/sharing.md) names the [account], which need not be the
+     * shown one and does not become it, and sets [images]: what counts as an image there goes
+     * out like one from the gallery, downscaled and without metadata.
      */
-    fun sendFiles(token: String, files: List<PickedFile>, caption: String, replyTo: MessageView?, onDone: (unreadable: List<Uri>) -> Unit) {
-        val rt = active ?: return onDone(emptyList())
-        leaveWindow(token)
+    fun sendFiles(
+        token: String,
+        files: List<PickedFile>,
+        caption: String,
+        replyTo: MessageView?,
+        onDone: (unreadable: List<Uri>) -> Unit,
+        account: String? = null,
+        images: Boolean = false,
+    ) {
+        val rt = (if (account == null) active else runtimes[account]) ?: run {
+            // Signed out meanwhile: nothing was sent, the list empties and the screen closes.
+            if (account != null) Toast.makeText(context, "Datei konnte nicht gespeichert werden", Toast.LENGTH_SHORT).show()
+            return onDone(if (account == null) emptyList() else files.map { it.uri })
+        }
+        if (rt === active) leaveWindow(token)
         scope.launch {
             val prepared = ArrayList<PreparedFile>()
             val unreadable = ArrayList<Uri>()
             withContext(Dispatchers.IO) {
                 for (f in files) {
-                    runCatching { prepareFile(context, f) }.onSuccess { prepared += it }.onFailure { unreadable += f.uri }
+                    runCatching {
+                        val type = if (images) runCatching { context.contentResolver.getType(f.uri) }.getOrNull() else null
+                        if (sendsAsImage(type) && decodableImage(context, f.uri)) {
+                            prepareImage(context, f.uri).let { PreparedFile(it.file, it.name, "image/jpeg", it.width, it.height) }
+                        } else {
+                            prepareFile(context, f)
+                        }
+                    }.onSuccess { prepared += it }.onFailure { unreadable += f.uri }
                 }
             }
             if (unreadable.isNotEmpty()) {
@@ -1954,6 +2089,7 @@ class SessionManager(private val context: Context) {
             }
             if (failed) Toast.makeText(context, "Datei konnte nicht gespeichert werden", Toast.LENGTH_SHORT).show()
             OutboxWorker.schedule(context)
+            noteSent(rt.id, token)
             onDone(emptyList())
         }
     }
@@ -2028,6 +2164,7 @@ class SessionManager(private val context: Context) {
         clearUnreadLine()
         s.enqueueLocation(token, latitude, longitude, name, newReferenceId())
         OutboxWorker.schedule(context)
+        noteSent(_state.value.accountId, token)
     }
 
     /**
@@ -2047,6 +2184,7 @@ class SessionManager(private val context: Context) {
                 return@launch
             }
             OutboxWorker.schedule(context)
+            noteSent(rt.id, token)
         }
     }
 
@@ -2235,6 +2373,8 @@ class SessionManager(private val context: Context) {
         const val CHAT_FETCH_WAIT_MS = 4_000L
         /** A notification waits this long for the chat's picture (the core's cache answers at once). */
         const val AVATAR_WAIT_MS = 1_000L
+        /** A shortcut waits longer: nobody looks at it yet. */
+        const val SHORTCUT_AVATAR_WAIT_MS = 10_000L
         /** A broadcast receiver has about ten seconds. */
         const val ACTION_WAIT_MS = 8_000L
         const val TAG = "TalkAccounts"

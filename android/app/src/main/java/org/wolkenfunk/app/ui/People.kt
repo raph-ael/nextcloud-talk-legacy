@@ -195,11 +195,11 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier) {
 
 /** Search field in a rounded chip, like the room list's search. */
 @Composable
-fun NameSearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+fun NameSearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Name suchen") {
     TextField(
         value = query,
         onValueChange = onChange,
-        placeholder = { Text("Name suchen") },
+        placeholder = { Text(placeholder) },
         singleLine = true,
         leadingIcon = { Icon(Icons.Filled.Search, null) },
         trailingIcon = {

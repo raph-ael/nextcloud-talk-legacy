@@ -963,7 +963,7 @@ private sealed interface Overlay {
 
 /** Light status/navigation bar icons while a black full-screen layer is shown. */
 @Composable
-private fun DarkSystemBars(active: Boolean) {
+internal fun DarkSystemBars(active: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(active) {
         val window = (view.context as? android.app.Activity)?.window

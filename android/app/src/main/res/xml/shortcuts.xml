@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sharing from other apps (docs/sharing.md): the chats published as dynamic shortcuts with
+     this category are direct targets in the share sheet, for anything shared. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="org.wolkenfunk.app.share.ShareActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="org.wolkenfunk.app.category.SHARE_TARGET" />
+    </share-target>
+</shortcuts>
