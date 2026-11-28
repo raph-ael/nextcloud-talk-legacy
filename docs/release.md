@@ -164,7 +164,7 @@ Die Windows-CI signiert mit Azure Artifact Signing (früher Trusted Signing), de
 4. **`.dmg` notarisieren.** Die `.dmg` ist selbst signiert, geht ebenfalls an den Notardienst und bekommt ihr Ticket angeheftet. Sonst würde macOS beim Öffnen der geladenen Datei erst bei Apple nachfragen.
 5. **Prüfen.** `desktop/scripts/mac-verify.sh` prüft auf dem Mac die Dateien, die hochgeladen werden:
    - `.dmg`: Signatur gültig, mit Zeitstempel, Ticket angeheftet, Gatekeeper meldet „Notarized Developer ID“.
-   - App in der `.dmg`: Signatur gültig (`codesign --verify --deep --strict`), Hardened Runtime an, Ticket angeheftet, Gatekeeper meldet „Notarized Developer ID“.
+   - App in der `.dmg`: Signatur gültig (`codesign --verify --deep --strict`), Hardened Runtime an, Ticket angeheftet, Gatekeeper meldet „Notarized Developer ID“. Die Adresse des Update-Feeds in der App ist die dieses Laufs: Ein Bau mit Testadresse, der noch auf dem Mac liegt, fällt hier durch.
    - Jedes Programm und jede Bibliothek in der App: für beide Prozessoren gebaut und gültig signiert, vom selben Team wie die App.
    - `.zip`: enthält dieselbe App wie die `.dmg`, und `latest-mac.yml` nennt genau diese Datei mit ihrer Prüfsumme.
 
@@ -178,7 +178,7 @@ Die Windows-CI signiert mit Azure Artifact Signing (früher Trusted Signing), de
 **Zu wissen:**
 - **Entitlements:** Der signierte Bau nimmt `desktop/resources/entitlements.mac.signed.plist`, ohne `disable-library-validation`. App, Electron und Kern tragen dieselbe Team-Signatur, macOS prüft also jede Bibliothek, die die App lädt. Der ad-hoc-Bau braucht die Ausnahme weiter (`entitlements.mac.plist`), weil dort kein Team steht.
 - **Wiederholen:** `SKIP_BUILD=1 MAC_SIGN=1` nimmt die Dateien, die auf dem Mac liegen. Trägt die `.dmg` ihr Ticket schon, wird sie nicht noch einmal eingereicht.
-- **Zertifikat läuft ab:** Es gilt einige Jahre. Was davor signiert und notarisiert wurde, bleibt gültig, dank Zeitstempel. Ein neues Zertifikat desselben Teams erfüllt die Anforderung der installierten Apps, Updates laufen also weiter.
+- **Zertifikat läuft ab:** Es hat ein Ablaufdatum (`security find-certificate -c "Developer ID Application" -p | openssl x509 -noout -enddate` auf dem Mac-Host). Was davor signiert und notarisiert wurde, bleibt gültig, dank Zeitstempel. Ein neues Zertifikat desselben Teams erfüllt die Anforderung der installierten Apps, Updates laufen also weiter.
 - **arm64:** Auf einem Mac-Host mit Intel-Prozessor lässt sich die arm64-Hälfte nicht starten. Sie wird dort nur an Signatur und Aufbau geprüft.
 - **Prüfen am Gerät:** `spctl -a -vv -t open --context context:primary-signature Wolkenfunk.dmg` und `spctl -a -vv /Applications/Wolkenfunk.app`.
 

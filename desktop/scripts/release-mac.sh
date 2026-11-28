@@ -150,7 +150,10 @@ if [ "$SIGN" = 1 ]; then
   fetch "${FILES[@]}"
   # The checks run on the Mac. The upload below is not reached if one of them fails, or if a
   # file here is not the one that was checked.
-  ssh "$MAC_HOST" "cd '$MAC_DIR/desktop' && bash -s -- 'dist/$DMG' 'dist/$ZIP' 'dist/$FEED'" < scripts/mac-verify.sh
+  # ... and the app asks the address this run is for: files left on the Mac by a build for a test
+  # feed (SKIP_BUILD=1) stop here.
+  FEED_URL="${MAC_UPDATE_URL:-https://pkg.wolkenfunk.org/mac}"
+  ssh "$MAC_HOST" "cd '$MAC_DIR/desktop' && bash -s -- 'dist/$DMG' 'dist/$ZIP' 'dist/$FEED' '$FEED_URL'" < scripts/mac-verify.sh
   checked="$(ssh "$MAC_HOST" "cd '$MAC_DIR/desktop/dist' && shasum -a 256 ${FILES[*]}")"
   (cd dist && sha256sum --check --quiet <<<"$checked") \
     || { echo "a file in dist/ differs from the checked one on the Mac" >&2; exit 1; }

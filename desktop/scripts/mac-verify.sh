@@ -7,12 +7,14 @@
 # script before a command could take the rest of it for its own input.)
 #
 #   scripts/mac-verify.sh dist/Wolkenfunk-X.Y.Z-universal.dmg dist/Wolkenfunk-X.Y.Z-universal-mac.zip dist/latest-mac.yml
+#   ... https://pkg.wolkenfunk.org/mac      also: the app asks exactly this address for updates
 set -euo pipefail
 
 main() {
   DMG="${1:?usage: mac-verify.sh FILE.dmg FILE.zip latest-mac.yml}"
   ZIP="${2:?usage: mac-verify.sh FILE.dmg FILE.zip latest-mac.yml}"
-  FEED="${3:?usage: mac-verify.sh FILE.dmg FILE.zip latest-mac.yml}"
+  FEED="${3:?usage: mac-verify.sh FILE.dmg FILE.zip latest-mac.yml [FEED-URL]}"
+  EXPECTED_FEED="${4:-}"
   APP_NAME=Wolkenfunk.app
   ARCHS="x86_64 arm64"
 
@@ -64,8 +66,11 @@ main() {
   xcrun stapler validate "$APP"
   gatekeeper -t exec "$APP"
   [ -f "$APP/Contents/Resources/app-update.yml" ] || fail "the app has no update feed (app-update.yml)"
-  # Sealed into the signed app: a look at it before the upload, a build with a test address must not go out.
-  echo "update feed of the app: $(sed -n 's/^url: //p' "$APP/Contents/Resources/app-update.yml")"
+  # Sealed into the signed app and never changed again: a build with a test address must not go
+  # out. With the expected address as fourth argument, any other one fails here.
+  feed_url=$(sed -n 's/^url: //p' "$APP/Contents/Resources/app-update.yml")
+  echo "update feed of the app: $feed_url"
+  [ -z "$EXPECTED_FEED" ] || [ "$feed_url" = "$EXPECTED_FEED" ] || fail "the app asks $feed_url for updates, not $EXPECTED_FEED"
 
   # Every Mach-O file in the app (programs, frameworks, helpers, our core talk_node.node): a valid
   # signature of the same team, for both processor types. The arm64 half cannot be started on an
