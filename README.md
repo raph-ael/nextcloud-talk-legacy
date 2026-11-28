@@ -216,6 +216,7 @@ website/       wolkenfunk.org
 - Wie sich die Apps verhalten:
   [Chat](docs/chat.md) ·
   [Anhänge](docs/attachments.md) ·
+  [Teilen](docs/sharing.md) ·
   [Anrufe](docs/calls.md) ·
   [Benachrichtigungen](docs/notifications.md) ·
   [Verbindungsanzeige](docs/connection.md) ·
