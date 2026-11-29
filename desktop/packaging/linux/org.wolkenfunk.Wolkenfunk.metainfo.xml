@@ -81,6 +81,13 @@
   </screenshots>
 
   <releases>
+    <release version="0.6.16" date="2026-11-29" type="development">
+      <description>
+        <p>Android: Aus anderen Apps teilen. Wolkenfunk steht jetzt im Teilen-Menü, und die zuletzt aktiven Chats stehen dort direkt als Ziel. Text landet im Eingabefeld des Chats, Bilder und Dateien gehen über den bekannten Sendebildschirm.</p>
+        <p>macOS: Die App ist signiert und von Apple notarisiert. Sie öffnet sich ohne Warnung und aktualisiert sich selbst. Fragt macOS nach dem lokalen Netzwerk, steht dort jetzt, wofür.</p>
+        <p>Für Windows und Linux ändert sich in dieser Version nichts.</p>
+      </description>
+    </release>
     <release version="0.6.15" date="2026-11-26" type="development">
       <description>
         <p>Windows: Das Installationsprogramm und die App sind jetzt signiert. Windows nennt den Herausgeber, statt vor einem unbekannten zu warnen.</p>
