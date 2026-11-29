@@ -1494,6 +1494,61 @@ async fn files_of_the_same_name_sent_at_once() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A throttling server (429) changes neither the order nor what counts as unsent: the
+/// held-back file stays pending, the later ones wait behind it, and after `shutdown`
+/// nothing goes out any more, also not what is enqueued afterwards (docs/sharing.md,
+/// „Keine Warteschlange“).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_throttled_file_keeps_its_place() {
+    let server = Outage::server().await;
+    let dir = std::env::temp_dir().join(format!("talk-demo-test-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let account = Account { server: server.url(), user: "demo".into(), app_password: "demo".into() };
+    let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+    let engine = Engine::new(TalkClient::new(account, Platform::Cli).unwrap(), sink.clone(), Some(dir.clone()));
+    engine.start_sending();
+    let send = |n: u32| {
+        let reference = format!("ref-busy-{n}");
+        let path = dir.join(&reference);
+        std::fs::write(&path, format!("Datei {n}")).unwrap();
+        engine
+            .enqueue_file("sommerfest", &path.to_string_lossy(), &format!("foto-{n}.jpg"), "image/jpeg", 0, 0, "", Vec::new(), None, &reference)
+            .unwrap();
+    };
+    let sent = || {
+        let engine = engine.clone();
+        async move {
+            let batch = engine.client().history("sommerfest", None, 50).await.unwrap();
+            let mut list: Vec<_> = batch.messages.iter().filter(|m| m.reference_id.starts_with("ref-busy-")).map(|m| (m.id, m.reference_id.clone())).collect();
+            list.sort();
+            list.into_iter().map(|(_, r)| r).collect::<Vec<_>>()
+        }
+    };
+
+    // The first share is refused twice (Retry-After 1 s): everything waits behind it.
+    server.app.st.lock().unwrap().busy_shares = 2;
+    for n in 1..=5 {
+        send(n);
+    }
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(sent().await.is_empty(), "nothing overtakes the throttled file");
+    assert_eq!(engine.pending("sommerfest").len(), 5, "all five are still pending");
+    let idle = tokio::time::timeout(Duration::from_secs(60), engine.wait_outbox_idle()).await.expect("outbox idle");
+    assert_eq!((idle.failed, idle.waiting), (0, 0));
+    assert_eq!(sent().await, (1..=5).map(|n| format!("ref-busy-{n}")).collect::<Vec<_>>());
+
+    // Shut down during a backoff: the item is not sent, and neither is a late one.
+    server.app.st.lock().unwrap().busy_shares = 1;
+    send(6);
+    until("the share was refused", || server.app.st.lock().unwrap().busy_shares == 0).await;
+    engine.shutdown();
+    send(7);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(sent().await.len(), 5, "nothing is sent after shutdown");
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// docs/attachments.md „Datei senden“: a file whose first attempt ran without network is
 /// uploaded afterwards, also when the folder already holds a file of the same name and
 /// size. That one is somebody else's and is never shared in its place.

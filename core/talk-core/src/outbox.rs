@@ -18,7 +18,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -210,6 +210,9 @@ pub(crate) struct Outbox {
     uploads: Semaphore,
     /// Remote paths an upload of this outbox is writing to right now ([`NameClaim`]).
     claims: Mutex<HashSet<String>>,
+    /// After [`Engine::shutdown`]: nothing is sent, also not what is enqueued afterwards,
+    /// until the engine is started again.
+    stopped: AtomicBool,
     seq: AtomicU64,
 }
 
@@ -233,6 +236,7 @@ impl Outbox {
             wake: Notify::new(),
             uploads: Semaphore::new(PARALLEL_UPLOADS),
             claims: Mutex::new(HashSet::new()),
+            stopped: AtomicBool::new(false),
             seq: AtomicU64::new(seq),
         }
     }
@@ -287,6 +291,7 @@ impl Outbox {
     }
 
     pub(crate) fn abort_all(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
         let mut inner = self.inner.lock().unwrap();
         for l in inner.live.values_mut() {
             if let Some(t) = l.task.take() {
@@ -558,6 +563,7 @@ impl Engine {
 
     /// Starts the tasks of all loaded items (after a restart).
     pub(crate) fn spawn_outbox(self: &Arc<Self>) {
+        self.outbox.stopped.store(false, Ordering::Relaxed);
         let refs: Vec<String> = self.outbox.inner.lock().unwrap().items.keys().cloned().collect();
         for r in refs {
             self.spawn_item(&r);
@@ -566,6 +572,9 @@ impl Engine {
 
     fn spawn_item(self: &Arc<Self>, r: &str) {
         let Some(rt) = self.runtime.get() else { return }; // started later by `start`
+        if self.outbox.stopped.load(Ordering::Relaxed) {
+            return; // shut down: a late enqueue or retry must not send
+        }
         let mut inner = self.outbox.inner.lock().unwrap();
         let Some(item) = inner.items.get(r) else { return };
         if item.failed.is_some() {

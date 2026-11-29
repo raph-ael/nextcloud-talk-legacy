@@ -181,6 +181,10 @@ pub async fn share(AxState(app): S, p: Params) -> Response {
     let path = format!("/{}", p.str("path").unwrap_or_default().trim_matches('/'));
     let meta: Value = p.str("talkMetaData").and_then(|m| serde_json::from_str(&m).ok()).unwrap_or(json!({}));
     let mut st = app.st.lock().unwrap();
+    if st.busy_shares > 0 {
+        st.busy_shares -= 1;
+        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "1")]).into_response();
+    }
     if p.i64("shareType") != Some(10) {
         return bad_request("shareType");
     }
