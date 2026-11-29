@@ -10,6 +10,11 @@
 #   RUN_ID=123 ...                                 take this CI run instead
 #
 # Only touches windows/ on the server. A version that is already published is refused.
+# REPLACE_PUBLISHED=1 lifts that for one deliberate run (how the 0.6.16 installer with the C
+# runtime linked in took the place of the first one). Installed apps of that version do not
+# notice: same version, no update. Their next update can be a full download once: where the
+# app asks the server for the blockmap of its own version, that no longer matches the installer
+# it keeps.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -76,7 +81,10 @@ if [ "$DRY_RUN" != 1 ]; then
   if ssh "$HOST" test -d "$REMOTE/windows"; then rsync -a --delete "$HOST:$REMOTE/windows/" "$OUT/"; else find "$OUT" -mindepth 1 -delete; fi
 fi
 if [ -e "$OUT/$EXE" ] && [ "$DRY_RUN" != 1 ]; then
-  echo "$VERSION is already published" >&2; exit 1
+  if [ "${REPLACE_PUBLISHED:-0}" != 1 ]; then
+    echo "$VERSION is already published" >&2; exit 1
+  fi
+  echo "REPLACE_PUBLISHED=1: $EXE replaces the published file of the same version" >&2
 fi
 
 cp "$DIST/$EXE" "$DIST/$EXE.blockmap" "$OUT/"
