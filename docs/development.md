@@ -101,9 +101,25 @@ open TalkLegacy.xcodeproj               # oder:
 xcodebuild -scheme TalkLegacy -destination "platform=iOS Simulator,name=iPhone 17" build
 ```
 
+Das Projekt hat drei Ziele: die App (`TalkApp/`), die Benachrichtigungs-Erweiterung
+`TalkNotify` (`NotifyExt/`) und die Teilen-Erweiterung `TalkShare` (`ShareExt/`,
+`docs/sharing.md`). Alle drei binden den Kern ein, nur die App WebRTC. Fürs Signieren am Gerät
+braucht das Apple-Konto die App-Kennungen `org.wolkenfunk.app`, `.notify` und `.share` und die
+App-Gruppe `group.org.wolkenfunk.app` an App und Teilen-Erweiterung; automatisches Signieren mit
+`-allowProvisioningUpdates` legt sie beim ersten Gerätebau an. Ein Fork ändert die Kennungen und
+die Gruppe in `project.yml` (Berechtigungen und `TalkAppGroup`).
+
+Die Teilen-Erweiterung dekodiert Bilder beim Verkleinern in Software
+(`ImagePrep.prepare(url:into:hardware: false, …)`): Mit dem Hardware-Decoder kam
+`CGImageSourceCreateThumbnailAtIndex` in der Erweiterung bei großen JPEGs nie zurück (iOS 26,
+iPhone 11), das Blatt verschwand ohne Absturzbericht. In Software dauert ein 12-MP-Foto rund
+0,1 s. Bitte nicht „aufräumen“. Die App selbst dekodiert weiter in Hardware.
+
 Debug-Builds kennen zwei Umgebungsvariablen für Tests: `TALK_DEV_SERVER`/`TALK_DEV_USER`/
 `TALK_DEV_PASS` melden ohne Browser an (dieselben mit `_2` ein zweites Konto, siehe
-`docs/accounts.md`), `TALK_FAKE_MIC=<Audiodatei>` ersetzt das Mikrofon.
+`docs/accounts.md`), `TALK_FAKE_MIC=<Audiodatei>` ersetzt das Mikrofon. Für Push muss
+`TALK_DEV_PASS` ein App-Passwort sein: Mit dem Login-Passwort lehnt Nextcloud die
+Push-Registrierung ab, die Anmeldung selbst klappt trotzdem.
 Die UI-Tests in `ios/UITests` nutzen sie (an `xcodebuild test` als `TEST_RUNNER_<Name>`).
 Wer unter Linux entwickelt und auf einem Mac baut: `MAC_HOST=user@mac scripts/mac-sync.sh '<Befehl>'`.
 

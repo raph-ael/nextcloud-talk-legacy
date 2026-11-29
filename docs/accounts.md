@@ -156,6 +156,8 @@ Das App-Passwort und der Push-Schlüssel liegen pro Konto im sicheren Speicher d
 
 Neue Konten bekommen den Datenordner `accounts/<id>/` neben dem bisherigen `talk/`.
 
+**iOS, Teilen-Erweiterung** (`docs/sharing.md`, „Was die Erweiterung liest“): Die Erweiterung sieht die UserDefaults und die Datenordner der App nicht. Die App legt ihr deshalb ein kleines Verzeichnis in die App-Gruppe (`share/` im gemeinsamen Ordner): die Konten ohne Geheimnisse, welches aktiv ist, je Konto die Chats und die Avatare der 50 zuletzt aktiven. Beim Abmelden löscht die App den Teil des Kontos. Die App-Passwörter bleiben, wo sie sind: Die Erweiterung trägt die Schlüsselbund-Gruppe der App (`<Team>.org.wolkenfunk.app`) zusätzlich in ihre Berechtigungen ein und liest dort. Sie schreibt und löscht im Schlüsselbund nichts. Ein Lesefehler zeigt in der Erweiterung „Die Anmeldung ist gerade nicht lesbar …“; gelöscht wird nichts. Die Datenbank des Kerns liegt nie in der App-Gruppe.
+
 ### Übernahme des bisherigen Kontos
 
 Beim ersten Start mit dieser Version wird das vorhandene Konto der erste Eintrag, ohne neue Anmeldung:

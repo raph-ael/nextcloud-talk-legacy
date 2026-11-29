@@ -160,37 +160,9 @@ enum ImageDecode {
     }
 }
 
-/// A photo ready for the outbox: downscaled, rotated, re-encoded (metadata such as GPS dropped).
-struct PreparedImage: Identifiable {
-    let url: URL
-    let name: String
-    let width: Int
-    let height: Int
-    var id: URL { url }
-}
-
-enum ImagePrep {
-    static let maxEdge: CGFloat = 2048
-
-    /// Downscales to 2048 px, applies the EXIF orientation and writes a JPEG (quality 0.85)
-    /// into the staging folder, which the system does not clear (unlike caches).
+extension ImagePrep {
+    /// Into the app's staging folder, which the system does not clear (unlike caches).
     nonisolated static func prepare(data: Data) -> PreparedImage? {
-        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-        let w = props?[kCGImagePropertyPixelWidth] as? CGFloat ?? maxEdge
-        let h = props?[kCGImagePropertyPixelHeight] as? CGFloat ?? maxEdge
-        let opts: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int(min(maxEdge, max(w, h))),
-        ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
-        let url = SessionStore.stagingDir.appendingPathComponent(UUID().uuidString.lowercased() + ".jpg")
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
-        else { return nil }
-        CGImageDestinationAddImage(dest, cg, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        let stamp = Int(Date().timeIntervalSince1970)
-        return PreparedImage(url: url, name: "IMG_\(stamp).jpg", width: cg.width, height: cg.height)
+        prepare(data: data, into: SessionStore.stagingDir)
     }
 }

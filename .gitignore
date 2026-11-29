@@ -33,4 +33,5 @@ DerivedData/
 /ios/*.xcodeproj/
 /ios/TalkApp/Info.plist
 /ios/NotifyExt/Info.plist
+/ios/ShareExt/Info.plist
 /ios/*/*.entitlements

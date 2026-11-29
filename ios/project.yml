@@ -49,9 +49,11 @@ targets:
       - sdk: CallKit.framework
       - sdk: PushKit.framework
       - target: TalkNotify
+      - target: TalkShare
     # Written by xcodegen (the file is generated). aps-environment: development for Debug,
     # production for Release (APS_ENVIRONMENT). The first keychain group stays the app's
-    # default (the account); the shared one holds the push key for TalkNotify.
+    # default (the account); the shared one holds the push key for TalkNotify. The app group
+    # holds the directory TalkShare reads (ShareDirectory.swift).
     entitlements:
       path: TalkApp/TalkLegacy.entitlements
       properties:
@@ -59,6 +61,8 @@ targets:
         keychain-access-groups:
           - $(AppIdentifierPrefix)org.wolkenfunk.app
           - $(AppIdentifierPrefix)org.wolkenfunk.app.shared
+        com.apple.security.application-groups:
+          - group.org.wolkenfunk.app
     info:
       path: TalkApp/Info.plist
       properties:
@@ -76,6 +80,10 @@ targets:
         TalkPushProxyURL: $(TALK_PUSH_PROXY_URL)
         # Shared with TalkNotify: the push device key.
         TalkKeychainGroup: $(AppIdentifierPrefix)org.wolkenfunk.app.shared
+        TalkAppGroup: group.org.wolkenfunk.app
+        # Own sends become chat suggestions in the share sheet (docs/sharing.md).
+        NSUserActivityTypes:
+          - INSendMessageIntent
         NSMicrophoneUsageDescription: Für Anrufe und zum Aufnehmen von Sprachnachrichten.
         NSCameraUsageDescription: Zum Aufnehmen und Senden von Fotos und für Videoanrufe.
         NSPhotoLibraryUsageDescription: Zum Senden von Fotos aus deiner Mediathek.
@@ -142,6 +150,65 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.wolkenfunk.app.notify
         PRODUCT_NAME: TalkNotify
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+
+  # Share extension (docs/sharing.md "iOS"): sends into a chat through the core's outbox
+  # (startSending, no sync), without WebRTC. Reads the app passwords from the app's keychain
+  # group (nothing moves) and the accounts and chats from the app group.
+  TalkShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExt
+      - path: TalkApp/Core/ShareDirectory.swift
+      - path: TalkApp/Core/ShareSuggestions.swift
+      - path: TalkApp/Core/ImagePrep.swift
+      - path: TalkApp/Chat/PickedFile.swift
+      - path: TalkApp/Chat/SendFailure.swift
+      - path: TalkApp/UI/NameMark.swift
+      - path: TalkApp/UI/Accents.swift
+      - path: Generated/talk_ffi.swift
+        group: Generated
+    dependencies:
+      - framework: Generated/TalkCoreFFI.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: Intents.framework
+    entitlements:
+      path: ShareExt/TalkShare.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)org.wolkenfunk.app
+        com.apple.security.application-groups:
+          - group.org.wolkenfunk.app
+    info:
+      path: ShareExt/Info.plist
+      properties:
+        CFBundleDisplayName: Wolkenfunk
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        TalkAccountKeychainGroup: $(AppIdentifierPrefix)org.wolkenfunk.app
+        TalkAppGroup: group.org.wolkenfunk.app
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # A dictionary with maximum counts: Apple rejects TRUEPREDICATE.
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsMovieWithMaxCount: 20
+              NSExtensionActivationSupportsFileWithMaxCount: 20
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+            # Chat suggestions in the share sheet (ShareSuggestions.swift).
+            IntentsSupported:
+              - INSendMessageIntent
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.wolkenfunk.app.share
+        PRODUCT_NAME: TalkShare
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
 

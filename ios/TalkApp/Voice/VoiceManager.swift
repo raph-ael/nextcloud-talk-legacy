@@ -239,6 +239,7 @@ final class VoiceManager {
             Toast.show("Senden nicht möglich: \(error.localizedDescription)")
             return
         }
+        store?.donateShare(token)
         drafts[key(token)] = nil
         BackgroundSender.shared.queued()
         onSent()

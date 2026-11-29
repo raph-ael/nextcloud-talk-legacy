@@ -53,18 +53,3 @@ struct Avatar: View {
         return SessionStore.shared.room(token, account: account)?.roomType == 6
     }
 }
-
-/// A note sheet with three lines, in lines only (24 grid; the same drawing on all platforms).
-struct NoteGlyph: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
-        var path = Path(roundedRect: CGRect(origin: p(5, 3.5), size: CGSize(width: 14 * s, height: 17 * s)),
-                        cornerRadius: 2.5 * s)
-        for (y, end) in [(8.5, 15.5), (12, 15.5), (15.5, 12.5)] as [(CGFloat, CGFloat)] {
-            path.move(to: p(8.5, y))
-            path.addLine(to: p(end, y))
-        }
-        return path
-    }
-}

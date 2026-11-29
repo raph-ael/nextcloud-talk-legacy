@@ -345,14 +345,7 @@ private struct BubbleStack: Layout {
 }
 
 private func failureText(_ e: SendError?) -> String {
-    switch e {
-    case .forbidden: return "keine Berechtigung"
-    case .notFound: return "Unterhaltung nicht gefunden"
-    case .tooLarge: return "Datei zu groß"
-    case .quotaExceeded: return "Speicher voll"
-    case .fileMissing: return "Datei fehlt"
-    default: return "Tippen zum Wiederholen"
-    }
+    SendFailure.reason(e) ?? "Tippen zum Wiederholen"
 }
 
 /// Time, "edited", send status and read ticks below (or on) a bubble.

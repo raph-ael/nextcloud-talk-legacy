@@ -139,8 +139,8 @@ final class SessionStore {
     /// Our user id (own avatar in the settings).
     private(set) var userId = ""
     /// Started accounts in the order of sign-in.
-    private(set) var accounts: [Account] = []
-    private(set) var activeId: String?
+    private(set) var accounts: [Account] = [] { didSet { publishShareAccounts() } }
+    private(set) var activeId: String? { didSet { publishShareAccounts() } }
     /// `badge()` per account, after every `RoomsChanged`.
     private(set) var badges: [String: BadgeView] = [:]
     /// The login screen for another account is shown ("Konto hinzufügen").
@@ -649,6 +649,10 @@ final class SessionStore {
         }
         Keychain.deletePassword(for: id)
         DeviceKeys.delete(for: id)
+        shareWrites[id]?.cancel()
+        shareWrites[id] = nil
+        ShareDirectory.remove(account: id)
+        ShareSuggestions.remove(account: id, tokens: rt.rooms.map(\.token))
         if !devRun {
             AccountList.save(AccountList.load().filter { $0.id != id })
             // Not taken over again on the next start.
@@ -720,6 +724,7 @@ final class SessionStore {
             return
         }
         _ = rt.session.enqueueText(token: token, text: text, mentions: [], replyTo: nil, referenceId: newReferenceId())
+        donateShare(token, account: rt.account.id)
         BackgroundSender.shared.actionQueued(rt.session)
         Notifications.removeChats(account: rt.account.id, legacy: rt.account.dir == Self.legacyDir, tokens: [token])
     }
@@ -870,7 +875,10 @@ final class SessionStore {
         let active = id == activeId
         switch event {
         case .roomsChanged(let rooms):
+            let gone = Set(rt.rooms.map(\.token)).subtracting(rooms.map(\.token))
             rt.rooms = rooms
+            if !gone.isEmpty { ShareSuggestions.remove(account: id, tokens: Array(gone)) }
+            publishShareRooms(id)
             badges[id] = rt.session.badge()
             updateAppBadge()
             if active { roomsChanged(rooms) }
@@ -961,6 +969,75 @@ final class SessionStore {
                 Toast.show("Du bist nicht mehr in dieser Gruppe")
             }
         }
+    }
+
+    // MARK: - Share extension (docs/sharing.md "Was die Erweiterung liest")
+
+    /// Pending directory writes per account: at most one every two seconds.
+    @ObservationIgnored private var shareWrites: [String: Task<Void, Never>] = [:]
+    /// Avatars the server only has as SVG (initials instead), per account and run.
+    @ObservationIgnored private var noShareAvatar: [String: Set<String>] = [:]
+
+    nonisolated static func shareRoom(_ r: RoomView) -> ShareDirectory.Room {
+        ShareDirectory.Room(token: r.token, name: r.name, type: r.roomType, lastActivity: r.lastActivity,
+                            favorite: r.isFavorite, archived: r.isArchived,
+                            canWrite: r.canChat && !r.readOnly, avatarVersion: r.avatarVersion)
+    }
+
+    /// The account list (and the "Darstellung") for the share extension. `TALK_DEV_*` runs
+    /// write nothing: their passwords are not in the Keychain.
+    func publishShareAccounts() {
+        guard !devRun else { return }
+        let list = accounts.map {
+            ShareDirectory.AccountEntry(id: $0.id, server: $0.server, loginName: $0.loginName,
+                                        userId: $0.userId, name: $0.name, serverLabel: $0.serverLabel)
+        }
+        let look = Appearance.shared
+        ShareDirectory.writeAccounts(.init(active: activeId, list: list, theme: look.theme.rawValue, accent: look.accentID))
+    }
+
+    /// The chats of one account and the avatars of the 50 most recently active, throttled;
+    /// written only when they changed.
+    private func publishShareRooms(_ id: String) {
+        guard !devRun, shareWrites[id] == nil else { return }
+        shareWrites[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self, !Task.isCancelled, let rt = self.runtimes[id] else { return }
+            let entries = rt.rooms.map(Self.shareRoom)
+            await Task.detached { ShareDirectory.writeRooms(entries, account: id) }.value
+            let keep = ShareDirectory.avatarRooms(entries).filter { $0.type != 6 }
+            for r in keep {
+                for dark in [false, true] {
+                    let key = "\(r.token)|\(r.avatarVersion)|\(dark)"
+                    guard !Task.isCancelled, self.runtimes[id] != nil,
+                          !(self.noShareAvatar[id]?.contains(key) ?? false),
+                          !ShareDirectory.hasAvatar(account: id, token: r.token, version: r.avatarVersion, dark: dark)
+                    else { continue }
+                    let png: Data? = if let data = try? await rt.session.avatar(token: r.token, dark: dark) {
+                        await Task.detached { ImageDecode.downsample(data, maxEdge: 120)?.pngData() }.value
+                    } else { nil }
+                    guard self.runtimes[id] != nil else { return }
+                    if let png {
+                        ShareDirectory.writeAvatar(png, account: id, token: r.token, version: r.avatarVersion, dark: dark)
+                    } else {
+                        self.noShareAvatar[id, default: []].insert(key)
+                    }
+                }
+            }
+            guard !Task.isCancelled, self.runtimes[id] != nil else { return }
+            ShareDirectory.pruneAvatars(account: id, keep: keep)
+            self.shareWrites[id] = nil
+        }
+    }
+
+    /// After an own send in the app: the chat goes into the system's share suggestions.
+    func donateShare(_ token: String, account: String? = nil) {
+        guard !devRun, let id = account ?? activeId, let rt = runtimes[id],
+              let room = rt.rooms.first(where: { $0.token == token }) else { return }
+        let entry = Self.shareRoom(room)
+        let picture = rt.media.cachedAvatar(token, room.avatarVersion, dark: false)
+        let accent = Accent.byID(Appearance.shared.accentID).light.accent
+        Task.detached { ShareSuggestions.donate(account: id, room: entry, picture: picture, accent: accent) }
     }
 
     // MARK: - Recordings
@@ -1372,6 +1449,7 @@ final class SessionStore {
         guard let s = session else { return }
         clearUnreadLine(token)
         _ = s.enqueueText(token: token, text: text, mentions: mentions, replyTo: replyTo?.toReply, referenceId: newReferenceId())
+        donateShare(token)
         BackgroundSender.shared.queued()
     }
 
@@ -1395,6 +1473,7 @@ final class SessionStore {
             Toast.show("Bild konnte nicht gespeichert werden")
             return
         }
+        donateShare(token)
         BackgroundSender.shared.queued()
     }
 
@@ -1428,6 +1507,7 @@ final class SessionStore {
                 Toast.show("Datei konnte nicht gelesen werden")
             }
         }
+        donateShare(token)
         BackgroundSender.shared.queued()
         return []
     }
@@ -1470,6 +1550,7 @@ final class SessionStore {
             token: token, latitude: place.latitude, longitude: place.longitude, name: place.name,
             referenceId: newReferenceId()
         )
+        donateShare(token)
         BackgroundSender.shared.queued()
     }
 
@@ -1483,7 +1564,9 @@ final class SessionStore {
         } catch {
             Log.media.error("enqueue contact: \(error.localizedDescription, privacy: .public)")
             Toast.show("Kontakt konnte nicht gespeichert werden")
+            return
         }
+        donateShare(token)
         BackgroundSender.shared.queued()
     }
 

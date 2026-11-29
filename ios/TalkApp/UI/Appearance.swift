@@ -34,6 +34,7 @@ final class Appearance {
         didSet {
             UserDefaults.standard.set(theme.rawValue, forKey: Self.themeKey)
             applyToWindows()
+            SessionStore.shared.publishShareAccounts()
         }
     }
 
@@ -42,6 +43,7 @@ final class Appearance {
         didSet {
             UserDefaults.standard.set(accentID, forKey: Self.accentKey)
             applyToWindows()
+            SessionStore.shared.publishShareAccounts()
         }
     }
 

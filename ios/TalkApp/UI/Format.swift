@@ -76,24 +76,10 @@ enum Format {
         "Sprachnachricht " + fileStamp.string(from: now)
     }
 
-    private static let palette: [UInt32] = [
-        0xD0463B, 0xD9822B, 0x3D9A50, 0x2C7BD6, 0x6B5BD2, 0xC2408F, 0x2A9A9E, 0x8A7350,
-    ]
-
     /// Stable color per name (same hash as Android and desktop).
-    static func color(for name: String) -> Color {
-        var h: Int64 = 0
-        for scalar in name.unicodeScalars {
-            h = (h &* 31 &+ Int64(scalar.value)) & 0x7fff_ffff
-        }
-        return Color(hex: palette[Int(h % Int64(palette.count))])
-    }
+    static func color(for name: String) -> Color { Color(hex: NameMark.color(for: name)) }
 
-    static func initials(_ name: String) -> String {
-        let words = name.split(whereSeparator: { $0 == " " || $0 == "." }).prefix(2)
-        let letters = words.compactMap { $0.first.map(String.init) }.joined()
-        return letters.isEmpty ? "?" : letters.uppercased()
-    }
+    static func initials(_ name: String) -> String { NameMark.initials(name) }
 
     /// 1–3 emoji without other text are shown large (like Signal).
     static func isJumboEmoji(_ text: String) -> Bool {
