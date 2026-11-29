@@ -1447,6 +1447,53 @@ async fn a_contact_is_sent_and_read() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// docs/attachments.md „Datei senden“: several files of the same name sent at once each get
+/// their own name on the server, and an upload the server refuses as locked (423, a
+/// parallel upload holds the file or the folder) is repeated instead of failing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn files_of_the_same_name_sent_at_once() {
+    let server = Outage::server().await;
+    let dir = std::env::temp_dir().join(format!("talk-demo-test-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let account = Account { server: server.url(), user: "demo".into(), app_password: "demo".into() };
+    let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+    let engine = Engine::new(TalkClient::new(account, Platform::Cli).unwrap(), sink.clone(), Some(dir.clone()));
+    engine.start_sending();
+
+    server.app.st.lock().unwrap().locked_puts = 3;
+    let references: Vec<String> = (1..=8).map(|i| format!("ref-same-{i}")).collect();
+    for r in &references {
+        let path = dir.join(r);
+        std::fs::write(&path, format!("Inhalt von {r}")).unwrap();
+        engine
+            .enqueue_file("sommerfest", &path.to_string_lossy(), "IMG_1700000000.jpg", "image/jpeg", 0, 0, "", Vec::new(), None, r)
+            .unwrap();
+    }
+    let idle = tokio::time::timeout(Duration::from_secs(60), engine.wait_outbox_idle()).await.expect("outbox idle");
+    assert_eq!((idle.failed, idle.waiting), (0, 0));
+    assert_eq!(server.app.st.lock().unwrap().locked_puts, 0, "the locked answers were used up");
+
+    let batch = engine.client().history("sommerfest", None, 50).await.unwrap();
+    let sent: Vec<_> = batch.messages.iter().filter(|m| m.reference_id.starts_with("ref-same-")).collect();
+    // In send order, each exactly once.
+    let mut by_id = sent.clone();
+    by_id.sort_by_key(|m| m.id);
+    assert_eq!(by_id.iter().map(|m| m.reference_id.clone()).collect::<Vec<_>>(), references);
+    // Every message points to its own file with its own content.
+    let mut paths = std::collections::HashSet::new();
+    for m in &sent {
+        let path = m.attachment().unwrap().path;
+        let url = format!("{}/remote.php/dav/files/demo/{path}", server.url());
+        let r = reqwest::Client::new().get(url).basic_auth("demo", Some("demo")).send().await.unwrap();
+        assert_eq!(r.text().await.unwrap(), format!("Inhalt von {}", m.reference_id));
+        assert!(paths.insert(path));
+    }
+    assert_eq!(paths.len(), references.len());
+
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// docs/attachments.md „Datei senden“: a file whose first attempt ran without network is
 /// uploaded afterwards, also when the folder already holds a file of the same name and
 /// size. That one is somebody else's and is never shared in its place.

@@ -8,7 +8,7 @@
 //! - One task per item: upload (max. [`PARALLEL_UPLOADS`] at once), then post. Posting is
 //!   strictly in send order per conversation – Talk orders by server id, so a later text
 //!   must not overtake an earlier photo.
-//! - Retries: network errors, 5xx, 408 and 429 back off exponentially (2^n s, at most
+//! - Retries: network errors, 5xx, 408, 423 (locked) and 429 back off exponentially (2^n s, at most
 //!   60 s, ±25 % jitter, `Retry-After` wins) and wake immediately when the network
 //!   returns. After [`LIFESPAN`] an item fails; permanent errors fail at once.
 //! - Exactly once: before repeating a step whose request may have reached the server,
@@ -16,7 +16,7 @@
 //!   share, message with the same reference id). Large files use Nextcloud's resumable
 //!   chunked upload, so an interrupted upload continues where it stopped.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -188,6 +188,18 @@ struct Inner {
     live: HashMap<String, Live>,
 }
 
+/// A remote path held by a running upload, free again when dropped.
+struct NameClaim<'a> {
+    outbox: &'a Outbox,
+    target: String,
+}
+
+impl Drop for NameClaim<'_> {
+    fn drop(&mut self) {
+        self.outbox.claims.lock().unwrap().remove(&self.target);
+    }
+}
+
 pub(crate) struct Outbox {
     store: Store,
     inner: Mutex<Inner>,
@@ -196,6 +208,8 @@ pub(crate) struct Outbox {
     /// Cuts backoffs short: network back, manual retry.
     wake: Notify,
     uploads: Semaphore,
+    /// Remote paths an upload of this outbox is writing to right now ([`NameClaim`]).
+    claims: Mutex<HashSet<String>>,
     seq: AtomicU64,
 }
 
@@ -218,12 +232,24 @@ impl Outbox {
             changed: Notify::new(),
             wake: Notify::new(),
             uploads: Semaphore::new(PARALLEL_UPLOADS),
+            claims: Mutex::new(HashSet::new()),
             seq: AtomicU64::new(seq),
         }
     }
 
     fn get(&self, r: &str) -> Option<OutboxItem> {
         self.inner.lock().unwrap().items.get(r).cloned()
+    }
+
+    /// Reserves a remote path for one upload, `None` while another upload holds it.
+    /// Several files of the same name sent at once would otherwise all find the same name
+    /// free and write to it together: the server answers the later ones with 423.
+    fn claim(&self, target: &str) -> Option<NameClaim<'_>> {
+        self.claims
+            .lock()
+            .unwrap()
+            .insert(target.to_string())
+            .then(|| NameClaim { outbox: self, target: target.to_string() })
     }
 
     /// Changes an item in memory and on disk. No-op for removed items.
@@ -727,6 +753,11 @@ impl Engine {
         let mut made_folder = false;
         loop {
             let target = remote_path(folder, &f.name, n);
+            // Another upload of ours is writing there right now: that name is taken.
+            let Some(_claim) = self.outbox.claim(&target) else {
+                n += 1;
+                continue;
+            };
             // A name becomes the candidate only after the server said it is free. So a
             // file found under it later is ours: an earlier attempt completed without us
             // hearing back. Without that check a file of the same name and size that was
@@ -748,7 +779,17 @@ impl Engine {
             });
             self.set_progress(r, 0);
             let progress = self.progress_callback(r);
-            match self.guard(self.client.put_file(&user, &target, &f.local, &f.mime, Some(progress)).await)? {
+            let put = self.client.put_file(&user, &target, &f.local, &f.mime, Some(progress)).await;
+            if matches!(put, Err(Error::Http { status: 423, .. })) {
+                // Refused as locked: nothing of ours lies there. Whatever the next attempt
+                // finds under this name belongs to whoever held the lock.
+                self.outbox.update(r, |i| {
+                    if let Some(file) = i.file.as_mut() {
+                        file.candidate = None;
+                    }
+                });
+            }
+            match self.guard(put)? {
                 PutOutcome::Created => return Ok(target),
                 PutOutcome::Exists if n < 1000 => n += 1,
                 PutOutcome::ParentMissing if !made_folder => {
@@ -1082,7 +1123,9 @@ pub(crate) fn classify(e: &Error) -> Verdict {
         },
         Error::Http { status, .. } => match status {
             507 => Verdict::Fail(SendError::QuotaExceeded),
-            408 | 425 | 500..=599 => Verdict::Retry {
+            // 423: WebDAV has the file or its folder locked, by a parallel upload or another
+            // client. That passes by itself.
+            408 | 423 | 425 | 500..=599 => Verdict::Retry {
                 after: None,
                 network: false,
             },
@@ -1295,6 +1338,7 @@ mod tests {
             message: String::new(),
         };
         assert_eq!(classify(&http(502)), Verdict::Retry { after: None, network: false });
+        assert_eq!(classify(&http(423)), Verdict::Retry { after: None, network: false });
         assert_eq!(classify(&http(403)), Verdict::Fail(SendError::Forbidden));
         assert_eq!(classify(&http(507)), Verdict::Fail(SendError::QuotaExceeded));
         assert_eq!(classify(&http(413)), Verdict::Fail(SendError::TooLarge));
@@ -1306,6 +1350,16 @@ mod tests {
         );
         assert_eq!(classify(&Error::Decode("stalled".into())), Verdict::Retry { after: None, network: true });
         assert_eq!(classify(&Error::LocalFile("x".into())), Verdict::Fail(SendError::FileMissing));
+    }
+
+    #[test]
+    fn a_remote_name_is_claimed_by_one_upload_at_a_time() {
+        let outbox = Outbox::open(None);
+        let first = outbox.claim("/Talk/IMG_1.jpg").expect("free");
+        assert!(outbox.claim("/Talk/IMG_1.jpg").is_none());
+        assert!(outbox.claim("/Talk/IMG_1 (2).jpg").is_some());
+        drop(first);
+        assert!(outbox.claim("/Talk/IMG_1.jpg").is_some());
     }
 
     #[test]

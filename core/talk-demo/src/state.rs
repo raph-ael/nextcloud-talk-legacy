@@ -214,6 +214,8 @@ pub struct State {
     pub files: HashMap<i64, File>,
     /// Uploaded files (WebDAV PUT), by path with leading slash.
     pub uploads: HashMap<String, Arc<Vec<u8>>>,
+    /// Test switch: this many of the next WebDAV PUTs are answered with 423 Locked.
+    pub locked_puts: u32,
     /// Files shared into conversations: (path with leading slash, token).
     pub shares: Vec<(String, String)>,
     pub tags: Vec<Tag>,
@@ -463,6 +465,7 @@ impl State {
             rooms: Vec::new(),
             files: HashMap::new(),
             uploads: HashMap::new(),
+            locked_puts: 0,
             shares: Vec::new(),
             tags: Vec::new(),
             sort_order: "activity".into(),

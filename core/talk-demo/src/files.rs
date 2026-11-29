@@ -99,6 +99,10 @@ pub async fn dav(
         }
         "PUT" => {
             let mut st = app.st.lock().unwrap();
+            if st.locked_puts > 0 {
+                st.locked_puts -= 1;
+                return StatusCode::LOCKED.into_response();
+            }
             let exists = st.uploads.contains_key(&path) || st.files.values().any(|f| format!("/{}", f.path) == path);
             if exists && headers.get(header::IF_NONE_MATCH).is_some_and(|v| v == "*") {
                 return StatusCode::PRECONDITION_FAILED.into_response();
