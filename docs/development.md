@@ -121,6 +121,14 @@ Debug-Builds kennen zwei Umgebungsvariablen für Tests: `TALK_DEV_SERVER`/`TALK_
 `TALK_DEV_PASS` ein App-Passwort sein: Mit dem Login-Passwort lehnt Nextcloud die
 Push-Registrierung ab, die Anmeldung selbst klappt trotzdem.
 Die UI-Tests in `ios/UITests` nutzen sie (an `xcodebuild test` als `TEST_RUNNER_<Name>`).
+Für einen Server im eigenen Netz (etwa `talk-demo`) fragt iOS am Gerät nach „lokales Netzwerk“.
+Liegt auf dem Gerät ein zweiter Debug-Bau mit demselben Programmnamen (ein Fork, eine alte
+Kennung), kann iOS die beiden verwechseln: Der Dialog nennt die andere App, die Freigabe landet
+bei ihr, und die App erreicht den Server weiter nicht. Gesehen am iPhone 11; vermutlich, weil
+Debug-Bauten mit `ENABLE_DEBUG_DYLIB` als Hauptprogramm denselben Start-Stub haben und iOS die
+Freigabe daran festmacht. Abhilfe: die andere App löschen, dann fragt iOS neu. Release-Bauten
+betrifft das nicht.
+
 Wer unter Linux entwickelt und auf einem Mac baut: `MAC_HOST=user@mac scripts/mac-sync.sh '<Befehl>'`.
 
 TestFlight-Builds entstehen über Codemagic (`codemagic.yaml`, Tag `ios-v*`).

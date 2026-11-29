@@ -152,7 +152,7 @@ Die Erweiterung sendet über den Postausgang des Kerns, ohne den Abgleich zu sta
 |---|---|
 | Fortschritt | Nach „Senden“ zeigt das Blatt den Fortschritt, bei mehreren Sachen dazu „2 von 5“. Die Eingaben sind gesperrt, Herunterwischen schließt das Blatt jetzt nicht. |
 | Fertig | Ist alles gesendet, schließt das Blatt von selbst. |
-| Abbrechen | Bleibt möglich. Was schon gesendet ist, bleibt gesendet, der Rest wird verworfen. |
+| Abbrechen | Bleibt möglich. Was schon gesendet ist, bleibt gesendet, der Rest wird verworfen, auch was noch vorbereitet wird. Eine Datei, deren Upload gerade lief, kann im Ordner auf dem Server liegen bleiben; im Chat erscheint sie nicht. |
 | Ohne Netz | „Wartet auf Netz …“. Es geht von selbst raus, solange das Blatt offen ist. „Erneut versuchen“ stößt es sofort an. |
 | Fehler | Die Meldung des Postausgangs mit „Erneut versuchen“ und „Abbrechen“. Vor einem neuen Versuch prüft der Postausgang, ob die Nachricht schon ankam: Nichts kommt doppelt. |
 | Keine Warteschlange | Was beim Schließen des Blatts nicht gesendet war, ist verworfen und wird nie später nachgesendet. Die Erweiterung leert ihren Datenordner bei jedem Start. |
