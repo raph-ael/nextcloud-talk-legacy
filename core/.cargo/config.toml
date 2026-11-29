@@ -1,3 +1,10 @@
 [env]
 # audiopus_sys (talk-cli call-bot) bundles an old libopus CMakeLists.
 CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+
+# Windows: link the C runtime into the binary. Otherwise talk_node.node needs VCRUNTIME140.dll,
+# which is not part of Windows (it comes with the "Visual C++ Redistributable" that other programs
+# install), and on a fresh Windows the desktop app dies at start with "module not found".
+# desktop/scripts/win-check-imports.cjs holds the CI to it.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

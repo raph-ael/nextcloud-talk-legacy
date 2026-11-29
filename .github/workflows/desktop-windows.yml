@@ -104,6 +104,11 @@ jobs:
           node scripts/win-verify-update.cjs dist/win-unpacked/resources/app-update.yml $setup.FullName
           if ($LASTEXITCODE -ne 0) { throw 'the updater would refuse this installer' }
 
+      # Nothing the app ships needs the Visual C++ runtime. The runner has it, a fresh Windows
+      # does not, so the smoke test below cannot tell.
+      - name: No runtime that Windows lacks
+        run: node scripts/win-check-imports.cjs dist/win-unpacked
+
       # The unpacked app starts and stays up: the main process loads native/talk_node.node at
       # startup, so its window (seen through the DevTools port) only exists if that worked.
       - name: Smoke test
