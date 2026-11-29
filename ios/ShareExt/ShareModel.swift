@@ -78,6 +78,9 @@ final class ShareModel: ObservableObject {
     private var session: TalkSession?
     private lazy var listener = ShareListener(model: self)
     private var refs: [String] = []
+    /// Set when the sheet ends: a send still preparing images or starting the session
+    /// stops there and queues nothing ("Abbrechen" during the preparation).
+    private var ended = false
     private var activity: DispatchSemaphore?
     private let logger = Logger(subsystem: "org.wolkenfunk.app", category: "share")
 
@@ -306,6 +309,7 @@ final class ShareModel: ObservableObject {
                 let img: PreparedImage? = f.isImage
                     ? await Task.detached(operation: { ImagePrep.prepare(url: f.file.url, into: Self.stagingDir, hardware: false, edge: Self.imageEdge) }).value
                     : nil
+                if ended { return }
                 if let img {
                     // The source file's name where there is one (the app: IMG_<second>.jpg).
                     let base = (f.file.name as NSString).deletingPathExtension
@@ -330,6 +334,8 @@ final class ShareModel: ObservableObject {
             }
             session = s
             await s.startSending()
+            // Cancelled while the session started: `end` has shut it down already.
+            if ended { return }
             if files.isEmpty {
                 let ref = newReferenceId()
                 refs = [ref]
@@ -408,6 +414,7 @@ final class ShareModel: ObservableObject {
     }
 
     private func end(sent: Bool) {
+        ended = true
         session?.shutdown()
         session = nil
         refs = []
