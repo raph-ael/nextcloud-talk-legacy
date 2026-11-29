@@ -1819,3 +1819,51 @@ async fn mentions_from_the_suggestions_to_the_bubble() {
     engine.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// docs/sharing.md, iOS: a helper that only sends starts the outbox alone. A file and a
+/// text go out in their order, with progress, and nothing is synced on the way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sending_without_sync() {
+    let server = serve().await;
+    let dir = std::env::temp_dir().join(format!("talk-demo-test-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let account = Account { server: server.clone(), user: "demo".into(), app_password: "demo".into() };
+    let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+    let engine = Engine::new(TalkClient::new(account, Platform::Cli).unwrap(), sink.clone(), Some(dir.join("data")));
+    engine.start_sending();
+
+    let file = dir.join("bericht.pdf");
+    std::fs::write(&file, vec![7u8; 300_000]).unwrap();
+    let pending = engine
+        .enqueue_file("sommerfest", &file.to_string_lossy(), "bericht.pdf", "application/pdf", 0, 0, "Zum Lesen", Vec::new(), None, "ref-share-file")
+        .unwrap();
+    assert!(pending.message.id < 0);
+    engine.enqueue_text("sommerfest", "https://example.org/artikel", Vec::new(), None, "ref-share-text");
+
+    let idle = engine.wait_outbox_idle().await;
+    assert_eq!((idle.failed, idle.waiting), (0, 0));
+    until("the outbox is empty", || engine.pending("sommerfest").is_empty()).await;
+
+    // Both arrived once, the file first, with its caption.
+    let hist = client(&server).history("sommerfest", None, 20).await.unwrap();
+    let at = |r: &str| {
+        let hits: Vec<usize> = hist.messages.iter().enumerate().filter(|(_, m)| m.reference_id == r).map(|(i, _)| i).collect();
+        assert_eq!(hits.len(), 1, "{r} arrived {} times", hits.len());
+        hits[0]
+    };
+    let (f, t) = (at("ref-share-file"), at("ref-share-text"));
+    assert!(hist.messages[f].id < hist.messages[t].id, "the file goes first");
+    let a = hist.messages[f].attachment().expect("a file message");
+    assert_eq!((a.name.as_str(), a.size), ("bericht.pdf", 300_000));
+    assert_eq!(hist.messages[t].message, "https://example.org/artikel");
+
+    // The upload showed as progress, and no conversation list was fetched.
+    let events = sink.0.lock().unwrap();
+    assert!(events.iter().any(|e| matches!(e, Event::OutboxChanged { token, .. } if token == "sommerfest")));
+    assert!(!events.iter().any(|e| matches!(e, Event::RoomsChanged { rooms } if !rooms.is_empty())));
+    drop(events);
+    assert!(engine.rooms().is_empty());
+
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

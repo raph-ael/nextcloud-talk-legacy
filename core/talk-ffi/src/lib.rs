@@ -1165,6 +1165,13 @@ impl TalkSession {
         Ok(self.engine.start().await?)
     }
 
+    /// Instead of `start()` for a helper that only sends (a share extension): the outbox
+    /// runs (`enqueue_*`, progress as `OutboxChanged`, `wait_outbox_idle`, `retry_send`,
+    /// `discard`), nothing else does: no conversation list, no live connection, no calls.
+    pub async fn start_sending(&self) {
+        self.engine.start_sending();
+    }
+
     pub fn shutdown(&self) {
         self.engine.shutdown();
     }

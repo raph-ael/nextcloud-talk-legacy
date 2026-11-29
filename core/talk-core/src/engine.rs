@@ -489,6 +489,16 @@ impl Engine {
         &self.client
     }
 
+    /// Starts only the outbox: what is queued goes out with progress, retries and the
+    /// resumable upload, but nothing is synced (no conversation list, no live connection,
+    /// no calls, no notices). For a short-lived helper that only sends, like a share
+    /// extension (docs/sharing.md). The user id is resolved by the first item.
+    /// Must be called inside a tokio runtime; [`Self::start`] afterwards is fine.
+    pub fn start_sending(self: &Arc<Self>) {
+        let _ = self.runtime.set(tokio::runtime::Handle::current());
+        self.spawn_outbox();
+    }
+
     /// Resolves the user id, loads the conversation list and starts background refreshes.
     /// Must be called inside a tokio runtime.
     /// Also resumes unsent messages of an earlier run. When offline, background sync and
