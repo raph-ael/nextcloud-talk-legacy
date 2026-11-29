@@ -93,7 +93,8 @@ Auf iOS ist das Teilen eine eigene Erweiterung (`org.wolkenfunk.app.share`). Sie
 | Arten | Bilder, Videos, Dateien, eine Web-Adresse und Text. |
 | Anzahl | Je Art höchstens 20 auf einmal (Bilder, Videos, Dateien) und eine Web-Adresse. Bei mehr bietet iOS Wolkenfunk im Teilen-Menü nicht an. Die Regel steht als Liste mit Höchstzahlen in der Erweiterung, nicht als „alles“. |
 | Größe | Die App setzt keine Grenze. Größe und Speicherplatz entscheidet der Server (`docs/attachments.md`). |
-| Datei vor Adresse | Bietet eine geteilte Sache ein Bild, ein Video oder eine Datei an, zählt das. Eine Adresse, die daneben mitkommt (ein Bild aus dem Browser bringt die Adresse seiner Seite mit), wird nicht gesendet. |
+| Datei vor Adresse | Bietet eine geteilte Sache ein Bild, ein Video oder eine Datei an, zählt das. Eine Adresse, die daneben mitkommt, wird nicht gesendet. |
+| Bild aus dem Browser | Browser geben ein Bild auf iOS nur als seine Adresse weiter, ohne die Bilddaten. Es geht deshalb als Link raus. Die Erweiterung lädt nichts aus dem Netz. |
 | Adresse und Text | Kommt eine Adresse ohne Datei, zählt die Adresse; ein Titel daneben wird nicht verwendet. Text ohne Datei ist der Text der Nachricht. |
 | Datei und Text | Der Text steht als Beschreibung vorbelegt. |
 | Name und Typ | Wie bei „Datei“ in der App (`docs/attachments.md`): Name und MIME-Typ vom System, ohne Angabe `application/octet-stream`. |
@@ -137,7 +138,7 @@ Ein Tipp auf „Wolkenfunk“ im Teilen-Menü öffnet die Auswahl.
 | Genau ein Bild | Vorschau und darunter das Feld für die Beschreibung. |
 | Alles andere mit Dateien | Je Datei eine Zeile mit Symbol, Name, Größe und ✕. Darunter das Feld für die Beschreibung; sie hängt an der letzten Datei. Ist die letzte Zeile entfernt, schließt das Blatt, nichts ist gesendet. |
 | Nur Text oder Adresse | Ein Textfeld mit dem Geteilten, es lässt sich ändern. Gesendet wird direkt als Nachricht. Im Chat entsteht kein Entwurf, und ein vorhandener Entwurf bleibt unberührt. Mit leerem Feld ist „Senden“ aus. |
-| Bilder | Gehen raus wie aus der Mediathek der App: verkleinert und ohne Metadaten. Als Bild zählt dasselbe wie auf Android (oben, „Nach der Wahl“): GIF, SVG und was das Gerät nicht dekodieren kann, geht unverändert als Datei. |
+| Bilder | Gehen raus wie aus der Mediathek der App: verkleinert und ohne Metadaten. Die längste Kante hat hier höchstens 2016 statt 2048 Pixel: So muss ein Foto mit 12 oder 48 Megapixeln nie in voller Größe im Speicher liegen. Als Bild zählt dasselbe wie auf Android (oben, „Nach der Wahl“): GIF, SVG und was das Gerät nicht dekodieren kann, geht unverändert als Datei. |
 | Videos und Dateien | Unverändert. |
 | Reihenfolge | Wie geteilt. Die Sachen kommen in dieser Reihenfolge im Chat an. |
 | Kein Zitat | Geteiltes hängt nie an einer Antwort. |
@@ -176,7 +177,7 @@ Am Testgerät mit dem Bot-Konto, nur in den Testräumen, mit selbst erzeugten Te
 
 1. Aus „Fotos“: ein Bild (Vorschau, Beschreibung, kommt verkleinert an), mehrere Bilder, ein Video.
 2. Aus „Dateien“: eine PDF und eine Datei von 50 MB. Beide kommen unverändert an, der Fortschritt läuft.
-3. Aus dem Browser: ein Link (Textfeld, kommt als Nachricht an) und ein Bild (kommt als Bild an, nicht als Adresse).
+3. Aus dem Browser: ein Link (Textfeld, kommt als Nachricht an) und ein Bild (kommt als Link an).
 4. Text aus einer Auswahl: Textfeld, ändern, senden. Der Entwurf im Chat ist danach unverändert.
 5. Datei mit Text: Der Text steht als Beschreibung.
 6. Drei Sachen gemischt, eine davon entfernen: Reihenfolge stimmt, Beschreibung an der letzten.
