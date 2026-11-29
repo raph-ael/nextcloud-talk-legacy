@@ -133,6 +133,20 @@ Die Windows-CI signiert mit Azure Artifact Signing (früher Trusted Signing), de
 - **Smart App Control** (Windows 11) blockiert Bibliotheken, die weder signiert noch weit verbreitet sind. Deshalb sind auch die Bibliotheken signiert.
 - **Prüfen am Gerät:** Rechtsklick auf die `.exe` → Eigenschaften → Digitale Signaturen. Unter Linux: `osslsigncode verify Wolkenfunk-Setup-X.Y.Z.exe`.
 
+## Windows: Laufzeit und Ablage des Updaters
+
+**Keine Visual-C++-Laufzeit nötig.** Der Kern (`talk_node.node`) bindet die C-Laufzeit statisch ein (`core/.cargo/config.toml`).
+- Bis 0.6.16 brauchte er `VCRUNTIME140.dll`. Die gehört nicht zu Windows, sie kommt mit dem „Visual C++ Redistributable“, das andere Programme mitbringen. Auf einem frischen Windows brach die App beim Start ab: „Das angegebene Modul wurde nicht gefunden“.
+- Der CI-Runner hat die Laufzeit, der Smoke-Test sieht den Fehler also nicht. Deshalb prüft der Schritt „No runtime that Windows lacks“ die Importe aller mitgelieferten Programme und Bibliotheken (`desktop/scripts/win-check-imports.cjs`).
+- Wer 0.6.16 oder älter auf einem solchen Windows installiert hat, bekommt die Korrektur nicht per Update: Die App startet dort nicht, also sucht sie auch nicht. Dort hilft nur der neue Installer.
+
+**Ablage des Updaters:** `%LOCALAPPDATA%\wolkenfunk-updater`.
+- `installer.exe`: Kopie des Installers der installierten Version, rund 130 MB. Aus ihr und der Blockmap entsteht das nächste Update, geladen wird nur der Unterschied (gemessen: 10 bis 13 MB statt 130 MB).
+- `pending\`: das zuletzt geladene Update, noch einmal rund 130 MB. Der Ordner wird erst geleert, wenn das nächste Update kommt.
+- Der Ordner wächst nicht: Nach dem ersten Update sind es rund 260 MB, nach jedem weiteren wieder genauso viel. Geprüft über vier Updates in Folge (0.6.14 → 0.6.15 → 0.6.16 → zwei Testbauten), auch Programmordner, `%APPDATA%\Wolkenfunk` und `%TEMP%` bleiben gleich groß.
+- Für den Teil-Download braucht der Server die Blockmap der neuen Version. Die der alten braucht er nur beim ersten Update nach einer Installation von Hand, danach liegt sie in der Ablage. Fehlt sie, lädt die App den ganzen Installer.
+- Die Deinstallation entfernt das Programm. Die Einstellungen in `%APPDATA%\Wolkenfunk` bleiben mit Absicht (`deleteAppDataOnUninstall`), die Ablage des Updaters bleibt aber auch liegen: Das Deinstallationsprogramm von electron-builder kennt sie nicht.
+
 ## macOS signieren
 
 `desktop/scripts/release-mac.sh` signiert die App mit einem Zertifikat „Developer ID Application“ und lässt sie von Apple notarisieren. Dann öffnet macOS sie ohne Warnung, und sie aktualisiert sich selbst. Die App bleibt ein Download von pkg.wolkenfunk.org, der Mac App Store ist ein anderer Weg.
