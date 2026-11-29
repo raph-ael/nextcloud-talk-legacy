@@ -11,6 +11,8 @@
 // carries the feed address (app-update.yml in its resources), and that file decides here.
 
 import { existsSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, autoUpdater as squirrel, Notification } from 'electron'
 import { autoUpdater } from 'electron-updater'
@@ -42,6 +44,9 @@ export function installAutoUpdate(): void {
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
   autoUpdater.logger = null
+  // macOS: no second copy of the zip (update.zip) as the base for a partial download of the next
+  // update. It would stay for good, and clearMacCache removes it anyway.
+  if (process.platform === 'darwin') autoUpdater.disableDifferentialDownload = true
   autoUpdater.on('error', (err) => console.warn('update check failed:', err.message))
   autoUpdater.on('update-downloaded', (info) => {
     // On macOS this only says that the zip is here, see checkOnMac.
@@ -68,7 +73,10 @@ function checkOnMac(): Promise<string | null> {
   macCheck ??= (async () => {
     if (readyVersion) return readyVersion
     const result = await autoUpdater.checkForUpdates()
-    if (!result?.isUpdateAvailable) return null
+    if (!result?.isUpdateAvailable) {
+      await clearMacCache()
+      return null
+    }
     let settle: (err?: Error) => void = () => undefined
     const verdict = new Promise<void>((resolve, reject) => {
       settle = (err) => (err ? reject(err) : resolve())
@@ -93,6 +101,22 @@ function checkOnMac(): Promise<string | null> {
     macCheck = null
   })
   return macCheck
+}
+
+/**
+ * macOS: electron-updater keeps the zip it downloaded (pending/) until the next update replaces
+ * it, and versions up to 0.6.16 kept a second copy (update.zip) on top: twice the size of the app
+ * in ~/Library/Caches for good. Squirrel.Mac works on its own copy in its own folder, so once the
+ * feed says that this version is the newest, nothing here is needed any more. Only called then:
+ * never while a download runs or an update waits for the quit. The folder is the
+ * updaterCacheDirName of app-update.yml (electron-builder: package name + "-updater"); the path
+ * is put together here, not read from a file or the feed. A failure changes nothing.
+ */
+async function clearMacCache(): Promise<void> {
+  const dir = join(homedir(), 'Library', 'Caches', 'wolkenfunk-updater')
+  for (const name of ['pending', 'update.zip', 'current.blockmap']) {
+    await rm(join(dir, name), { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 
 /**
