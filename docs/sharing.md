@@ -99,6 +99,7 @@ Auf iOS ist das Teilen eine eigene Erweiterung (`org.wolkenfunk.app.share`). Sie
 | Datei und Text | Der Text steht als Beschreibung vorbelegt. |
 | Name und Typ | Wie bei „Datei“ in der App (`docs/attachments.md`): Name und MIME-Typ vom System, ohne Angabe `application/octet-stream`. |
 | Nichts Brauchbares | „Das lässt sich nicht teilen“ und „Schließen“. |
+| Nicht angeboten | Safari „Optionen → PDF“: iOS bietet Wolkenfunk dafür nicht an (die Regel mit Höchstzahlen zählt diese Übergabe nicht). |
 
 ### Chats im Teilen-Menü
 iOS zeigt oben im Teilen-Menü Vorschläge. Die App meldet dem System dafür, in welche Chats man schreibt. Welche davon iOS zeigt und in welcher Reihenfolge, entscheidet iOS.

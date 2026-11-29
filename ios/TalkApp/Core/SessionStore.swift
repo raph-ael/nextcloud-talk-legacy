@@ -1005,6 +1005,11 @@ final class SessionStore {
             guard let self, !Task.isCancelled, let rt = self.runtimes[id] else { return }
             let entries = rt.rooms.map(Self.shareRoom)
             await Task.detached { ShareDirectory.writeRooms(entries, account: id) }.value
+            // Signed out meanwhile: `signOut` removed the account's part before this write.
+            guard self.runtimes[id] != nil else {
+                ShareDirectory.remove(account: id)
+                return
+            }
             let keep = ShareDirectory.avatarRooms(entries).filter { $0.type != 6 }
             for r in keep {
                 for dark in [false, true] {
