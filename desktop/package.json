@@ -106,7 +106,8 @@
       "perMachine": false,
       "artifactName": "Wolkenfunk-Setup-${version}.${ext}",
       "shortcutName": "Wolkenfunk",
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "include": "packaging/windows/installer.nsh"
     },
     "dmg": {
       "title": "${productName}",

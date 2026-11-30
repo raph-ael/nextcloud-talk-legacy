@@ -15,7 +15,7 @@ import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, autoUpdater as squirrel, Notification } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { autoUpdater, type UpdateCheckResult } from 'electron-updater'
 import type { UpdateCheck } from '@shared/core'
 
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
@@ -27,6 +27,8 @@ const NOTIFICATION = {
 let active = false
 /** Version downloaded and waiting for the next quit. */
 let readyVersion: string | null = null
+/** This run has found a newer version: it is loading, waits for the quit, or its download failed. */
+let found = false
 
 /** „Nach Updates suchen“ in „Über Wolkenfunk“ only where this updater runs. */
 export function updatesActive(): boolean {
@@ -48,12 +50,15 @@ export function installAutoUpdate(): void {
   // update. It would stay for good, and clearMacCache removes it anyway.
   if (process.platform === 'darwin') autoUpdater.disableDifferentialDownload = true
   autoUpdater.on('error', (err) => console.warn('update check failed:', err.message))
+  autoUpdater.on('update-available', () => {
+    found = true
+  })
   autoUpdater.on('update-downloaded', (info) => {
     // On macOS this only says that the zip is here, see checkOnMac.
     if (process.platform !== 'darwin') readyVersion = info.version
   })
   const check = (): void => {
-    const run = process.platform === 'darwin' ? checkOnMac() : autoUpdater.checkForUpdatesAndNotify(NOTIFICATION)
+    const run = process.platform === 'darwin' ? checkOnMac() : checkAndNotify()
     run.catch((err: Error) => console.warn('update check failed:', err.message))
   }
   check()
@@ -119,6 +124,31 @@ async function clearMacCache(): Promise<void> {
   }
 }
 
+/** Windows and the AppImage: one check; the download and the notification follow on their own. */
+async function checkAndNotify(): Promise<UpdateCheckResult | null> {
+  const result = await autoUpdater.checkForUpdatesAndNotify(NOTIFICATION)
+  if (result && !result.isUpdateAvailable) await clearWindowsCache()
+  return result
+}
+
+/**
+ * Windows: electron-updater keeps the installer it downloaded (pending\) until the next update
+ * replaces it, next to the copy the installer has left of itself (installer.exe): the size of the
+ * installer twice, for good. Once the feed says that this version is the newest, the download is
+ * through with its job, so it goes at the first start after an update. installer.exe and
+ * current.blockmap stay: from them the next update loads only what has changed. Never in a run
+ * that has found a newer version: then pending\ holds what is loading or waits for the quit.
+ * The folder is the updaterCacheDirName of app-update.yml (electron-builder: package name +
+ * "-updater") under electron-updater's base (LOCALAPPDATA); the path is put together here, not
+ * read from a file or the feed. A failure changes nothing. The uninstaller removes the whole
+ * folder (packaging/windows/installer.nsh).
+ */
+async function clearWindowsCache(): Promise<void> {
+  if (process.platform !== 'win32' || found || readyVersion) return
+  const base = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
+  await rm(join(base, 'wolkenfunk-updater', 'pending'), { recursive: true, force: true }).catch(() => undefined)
+}
+
 /**
  * „Nach Updates suchen“: resolves once it is clear – no newer version, or the newer one is
  * downloaded (then the usual notification shows as well). Rejects when the check fails.
@@ -130,7 +160,7 @@ export async function checkForUpdatesNow(): Promise<UpdateCheck> {
     const version = await checkOnMac()
     return version ? { state: 'ready', version } : { state: 'current' }
   }
-  const result = await autoUpdater.checkForUpdatesAndNotify(NOTIFICATION)
+  const result = await checkAndNotify()
   if (!result?.isUpdateAvailable) return { state: 'current' }
   await result.downloadPromise
   return { state: 'ready', version: result.updateInfo.version }
