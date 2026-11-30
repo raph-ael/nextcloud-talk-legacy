@@ -46,7 +46,7 @@ final class SettingsMenuTests: XCTestCase {
         XCTAssertTrue(app.buttons["Benachrichtigungen"].waitForExistence(timeout: 5), "no chat menu for \(name)")
     }
 
-    /// An entry of the open "Kategorie" submenu (the list has section heads of that name).
+    /// An entry of the open "Zu Ordner hinzufügen" submenu (the row has folders of that name).
     private func catItem(_ title: String) -> XCUIElement {
         app.collectionViews.containing(.button, identifier: "plus").firstMatch.buttons[title]
     }
@@ -164,75 +164,158 @@ final class SettingsMenuTests: XCTestCase {
         backToList()
     }
 
-    /// "Gruppen und Direktchats trennen" (docs/categories.md): on by default, "Chats" is split
-    /// into "Gruppen" and "Direktchats"; the switch in "Darstellung" brings "Chats" back at
-    /// once and is switched on again at the end.
-    func testSplitChats() {
-        func head(_ title: String) -> XCUIElement { app.buttons["section:\(title)"] }
-        func scroll(to e: XCUIElement) {
-            for _ in 0..<6 where !(e.exists && e.isHittable) {
-                app.swipeUp()
-                sleep(1)
-            }
-        }
-        let groups = head("Gruppen")
-        scroll(to: groups)
-        XCTAssertTrue(groups.waitForExistence(timeout: 5), "no section Gruppen")
-        scroll(to: head("Direktchats"))
-        XCTAssertTrue(head("Direktchats").exists, "no section Direktchats")
-        XCTAssertFalse(head("Chats").exists)
-        XCTAssertTrue(app.buttons["room:Sophie Neumann"].exists, "1:1 not under Direktchats")
-        shot("getrennt")
+    private func folder(_ name: String) -> XCUIElement { app.buttons["folder:\(name)"] }
 
-        for _ in 0..<3 { app.swipeDown() }
-        openAppearance()
-        let toggle = app.switches["splitChats"].firstMatch
-        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
-        XCTAssertEqual(toggle.value as? String, "1")
-        shot("schalter")
-        toggle.switches.firstMatch.tap()
-        XCTAssertEqual(toggle.value as? String, "0")
-        backToList()
-
-        let chats = head("Chats")
-        scroll(to: chats)
-        XCTAssertTrue(chats.waitForExistence(timeout: 5), "Chats not back")
-        XCTAssertFalse(head("Gruppen").exists)
-        shot("zusammen")
-
-        for _ in 0..<3 { app.swipeDown() }
-        openAppearance()
-        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
-        toggle.switches.firstMatch.tap()
-        XCTAssertEqual(toggle.value as? String, "1")
-        backToList()
-        scroll(to: groups)
-        XCTAssertTrue(groups.waitForExistence(timeout: 5))
+    private func until(_ e: XCUIElement, _ format: String, timeout: TimeInterval = 10, _ message: String) {
+        let ok = XCTWaiter().wait(for: [expectation(for: NSPredicate(format: format), evaluatedWith: e)], timeout: timeout)
+        XCTAssertEqual(ok, .completed, message)
     }
 
-    /// A collapsed section is empty and its head says what is in it; "Sortierung" orders
-    /// every section by name (docs/categories.md).
-    func testSortAndCollapsedHead() {
-        func head(_ title: String) -> XCUIElement { app.buttons["section:\(title)"] }
-        func until(_ e: XCUIElement, _ format: String, _ arg: String) {
-            wait(for: [expectation(for: NSPredicate(format: format, arg), evaluatedWith: e)], timeout: 10)
+    private func openFolders() {
+        openAppearance()
+        let entry = app.buttons["settings:Chat-Ordner"]
+        for _ in 0..<4 where !entry.isHittable { app.swipeUp() }
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["Chat-Ordner"].waitForExistence(timeout: 5), "no page Chat-Ordner")
+    }
+
+    /// The folders of the row from the left.
+    private func folderRow() -> [String] {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'folder:'")).allElementsBoundByIndex
+            .filter(\.exists)
+            .sorted { $0.frame.minX < $1.frame.minX }
+            .map { String($0.identifier.dropFirst("folder:".count)) }
+    }
+
+    /// The page "Chat-Ordner" (docs/folders.md), test points 5, 7 and 10: suggestions off and
+    /// on, an own folder created, emptied from the chat menu, renamed, moved and deleted.
+    func testFolderPage() {
+        XCUIDevice.shared.appearance = .light
+        openFolders()
+        XCTAssertTrue(app.staticTexts["Ordne deine Chats in Ordner und wechsle über der Chatliste zwischen ihnen."].exists)
+        for name in ["Alle Chats", "Direktchats", "Gruppen", "Familie & Freunde", "Arbeit"] {
+            XCTAssertTrue(app.descendants(matching: .any)["folder-row:\(name)"].exists, name)
         }
-        let family = head("Familie & Freunde")
+        XCTAssertTrue(app.descendants(matching: .any)["folder-row:Familie & Freunde"].label.contains("4 Chats"))
+        for name in ["Ungelesen", "KI-Agenten"] {
+            XCTAssertTrue(app.descendants(matching: .any)["folder-suggestion:\(name)"].exists, name)
+        }
+        XCTAssertTrue(app.buttons["folder-create"].exists)
+        sleep(1)
+        shot("chat-ordner")
+
+        // 7: suggestions off and on.
+        app.buttons["folder-remove:Direktchats"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["folder-suggestion:Direktchats"].waitForExistence(timeout: 5))
+        app.buttons["folder-add:Ungelesen"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["folder-row:Ungelesen"].waitForExistence(timeout: 5))
+        shot("chat-ordner-vorschlaege")
+
+        // 5: create "Test Ordner" with Lesekreis.
+        app.buttons["folder-create"].tap()
+        let name = app.textFields["folder-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Test Ordner")
+        shot("ordner-erstellen-name")
+        app.buttons["folder-next"].tap()
+        let pick = app.buttons["pick:Lesekreis"]
+        XCTAssertTrue(pick.waitForExistence(timeout: 5), "no chat to pick")
+        XCTAssertTrue(app.buttons["pick:Lena Hoffmann"].exists)
+        XCTAssertFalse(app.buttons["pick:Hofladen-Archiv"].exists, "an archived chat offered")
+        pick.tap()
+        until(pick, "label CONTAINS ', ausgewählt'", "no tick")
+        shot("chats-auswaehlen")
+        app.buttons["pick-done"].tap()
+        let created = app.descendants(matching: .any)["folder-row:Test Ordner"]
+        XCTAssertTrue(created.waitForExistence(timeout: 10), "folder not created")
+        XCTAssertTrue(created.label.contains("1 Chat"), created.label)
+
+        // In the row: Direktchats gone, Ungelesen there, the new folder last.
+        backToList()
+        XCTAssertTrue(folder("Test Ordner").waitForExistence(timeout: 5))
+        XCTAssertEqual(folderRow(), ["Alle Chats", "Ungelesen", "Gruppen", "Familie & Freunde", "Arbeit", "Test Ordner"])
+
+        // 10: "Ungelesen": a chat read on the phone leaves it once we are back.
+        folder("Ungelesen").tap()
+        until(folder("Ungelesen"), "isSelected == true", "Ungelesen not chosen")
+        let website = app.buttons["room:Team Website"]
+        XCTAssertTrue(website.waitForExistence(timeout: 5), "Team Website not unread")
+        XCTAssertFalse(app.buttons["room:Lesekreis"].exists, "a read chat under Ungelesen")
+        website.tap()
+        XCTAssertTrue(app.collectionViews["messages"].firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 5))
+        until(website, "exists == false", "the read chat stays under Ungelesen")
+
+        // "Aus Ordner entfernen", then the empty folder.
+        folder("Test Ordner").tap()
+        until(folder("Test Ordner"), "isSelected == true", "Test Ordner not chosen")
+        menu("Lesekreis")
+        XCTAssertTrue(app.buttons["Aus Ordner entfernen"].exists, "no Aus Ordner entfernen")
+        shot("chatmenue-aus-ordner")
+        app.buttons["Aus Ordner entfernen"].tap()
+        XCTAssertTrue(app.staticTexts["Keine Chats in diesem Ordner"].waitForExistence(timeout: 10), "folder not empty")
+        sleep(1)
+        shot("leerer-ordner")
+        XCTAssertFalse(app.buttons["room:Familie"].exists, "a chat outside the folder")
+
+        // "Ordner bearbeiten" from the empty folder: rename.
+        app.buttons["empty-folder-edit"].tap()
+        let field = app.textFields["folder-name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "edit page not opened")
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "Test Umbenannt\n")
+        sleep(2)
+        shot("ordner-bearbeiten")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let renamed = app.descendants(matching: .any)["folder-row:Test Umbenannt"]
+        XCTAssertTrue(renamed.waitForExistence(timeout: 10), "not renamed")
+        XCTAssertTrue(renamed.label.contains("0 Chats"), renamed.label)
+
+        // Move it one place up: before "Arbeit".
+        app.buttons["folders-sort"].tap()
+        let handle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Neu anordnen' AND label CONTAINS 'Test Umbenannt'")).firstMatch
+        if handle.waitForExistence(timeout: 3) {
+            handle.press(forDuration: 0.6, thenDragTo: app.descendants(matching: .any)["folder-row:Arbeit"])
+            sleep(3)
+            shot("ordner-verschoben")
+        } else {
+            XCTFail("no reorder handle")
+        }
+        app.buttons["folders-sort"].tap()
+        backToList()
+        XCTAssertEqual(folderRow(), ["Alle Chats", "Ungelesen", "Gruppen", "Familie & Freunde", "Test Umbenannt", "Arbeit"])
+
+        // Delete it; the chats stay.
+        openFolders()
+        renamed.tap()
+        app.buttons["folder-delete"].tap()
+        let alert = app.alerts["Diesen Chat-Ordner löschen? Die Chats bleiben erhalten."]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "no confirmation")
+        shot("ordner-loeschen")
+        alert.buttons["Löschen"].tap()
+        until(renamed, "exists == false", "not deleted")
+
+        // Back to the defaults.
+        app.buttons["folder-add:Direktchats"].tap()
+        XCTAssertTrue(app.buttons["folder-remove:Ungelesen"].waitForExistence(timeout: 5))
+        app.buttons["folder-remove:Ungelesen"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["folder-suggestion:Ungelesen"].waitForExistence(timeout: 5))
+        backToList()
+        XCTAssertEqual(folderRow(), ["Alle Chats", "Direktchats", "Gruppen", "Familie & Freunde", "Arbeit"])
+        XCTAssertTrue(folder("Alle Chats").isSelected, "a deleted folder stays chosen")
+    }
+
+    /// "Sortierung" orders every folder by name (docs/folders.md); titles are plain text.
+    func testSort() {
         let lena = app.buttons["room:Lena Hoffmann"]
         let hilde = app.buttons["room:Hilde Lange"]
-        XCTAssertTrue(family.waitForExistence(timeout: 5), "no section Familie & Freunde")
-        XCTAssertTrue(lena.exists && hilde.exists)
-        XCTAssertEqual(family.label, "Familie & Freunde, Kategorie")
-
+        let family = folder("Familie & Freunde")
+        XCTAssertTrue(family.waitForExistence(timeout: 5), "no folder Familie & Freunde")
         family.tap()
-        until(family, "value == %@", "eingeklappt")
-        XCTAssertFalse(lena.exists, "a collapsed section shows no chat")
-        XCTAssertFalse(app.buttons["room:Familie"].exists, "also not the unread one")
-        XCTAssertTrue(family.label.hasPrefix("Familie & Freunde, Kategorie, 4 Chats"), family.label)
-        shot("eingeklappt")
-        family.tap()
-        until(family, "value == %@", "ausgeklappt")
-        XCTAssertTrue(lena.waitForExistence(timeout: 5))
+        XCTAssertTrue(lena.waitForExistence(timeout: 5) && hilde.exists)
+        XCTAssertFalse(app.buttons["room:Gartenprojekt"].exists, "a chat outside the folder")
 
         // By activity Lena wrote last; by name Hilde comes first.
         XCTAssertLessThan(lena.frame.minY, hilde.frame.minY)
@@ -253,6 +336,12 @@ final class SettingsMenuTests: XCTestCase {
         choose("Letzte Aktivität")
         XCTAssertTrue(lena.waitForExistence(timeout: 5))
         XCTAssertLessThan(lena.frame.minY, hilde.frame.minY, "not back to activity")
+
+        // "Alle Chats": "Favoriten" and "Chats" are plain titles, no buttons.
+        folder("Alle Chats").tap()
+        for _ in 0..<3 { app.swipeDown() }
+        XCTAssertTrue(app.staticTexts["section:Favoriten"].waitForExistence(timeout: 5), "no title Favoriten")
+        XCTAssertFalse(app.buttons["section:Favoriten"].exists, "a title can be tapped")
     }
 
     func testChatMenu() {
@@ -262,7 +351,7 @@ final class SettingsMenuTests: XCTestCase {
 
         // Gartenprojekt: unread favorite group, every entry.
         menu("Gartenprojekt")
-        for title in ["Als gelesen markieren", "Aus Favoriten entfernen", "Kategorie", "Benachrichtigungen", "Gruppeneinstellungen"] {
+        for title in ["Als gelesen markieren", "Aus Favoriten entfernen", "Zu Ordner hinzufügen", "Benachrichtigungen", "Gruppeneinstellungen"] {
             XCTAssertTrue(app.buttons[title].exists, title)
         }
         sleep(1)
@@ -284,34 +373,46 @@ final class SettingsMenuTests: XCTestCase {
         menu("Lesekreis")
         XCTAssertTrue(app.buttons["Zu Favoriten hinzufügen"].exists, "still a favorite")
 
-        // Kategorie: a tick closes the menu; it shows on the next opening.
-        app.buttons["Kategorie"].tap()
-        XCTAssertTrue(app.buttons["Neue Kategorie …"].waitForExistence(timeout: 3))
+        // Zu Ordner hinzufügen: a tick closes the menu; it shows on the next opening.
+        XCTAssertFalse(app.buttons["Aus Ordner entfernen"].exists, "Aus Ordner entfernen under Alle Chats")
+        app.buttons["Zu Ordner hinzufügen"].tap()
+        XCTAssertTrue(app.buttons["Ordner erstellen …"].waitForExistence(timeout: 3))
         XCTAssertTrue(catItem("Familie & Freunde").exists && catItem("Arbeit").exists)
         XCTAssertFalse(catItem("Arbeit").isSelected)
-        shot("chatmenue-kategorie")
+        shot("chatmenue-ordner")
         catItem("Arbeit").tap()
         sleep(2)
-        XCTAssertFalse(app.buttons["Neue Kategorie …"].exists, "menu still open after a tick")
+        XCTAssertFalse(app.buttons["Ordner erstellen …"].exists, "menu still open after a tick")
         XCTAssertTrue(app.buttons["settings"].isHittable)
         menu("Lesekreis")
-        app.buttons["Kategorie"].tap()
+        app.buttons["Zu Ordner hinzufügen"].tap()
         XCTAssertTrue(catItem("Arbeit").waitForExistence(timeout: 3))
         XCTAssertTrue(catItem("Arbeit").isSelected, "not in Arbeit")
         catItem("Arbeit").tap()
         sleep(1)
         closeMenu()
 
-        // Neue Kategorie …
+        // Ordner erstellen …
         menu("Lesekreis")
-        app.buttons["Kategorie"].tap()
-        app.buttons["Neue Kategorie …"].tap()
-        let field = app.alerts["Neue Kategorie"].textFields.firstMatch
+        app.buttons["Zu Ordner hinzufügen"].tap()
+        app.buttons["Ordner erstellen …"].tap()
+        let field = app.alerts["Ordner erstellen"].textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText("Bücher")
-        shot("neue-kategorie")
-        app.buttons["Anlegen"].tap()
-        XCTAssertTrue(app.buttons["section:Bücher"].waitForExistence(timeout: 10), "category not created")
+        field.typeText("Test Bücher")
+        shot("ordner-erstellen")
+        app.buttons["Erstellen"].tap()
+        let books = folder("Test Bücher")
+        XCTAssertTrue(books.waitForExistence(timeout: 10), "folder not created")
+        books.tap()
+        XCTAssertTrue(app.buttons["room:Lesekreis"].waitForExistence(timeout: 5), "Lesekreis not in the new folder")
+        // Cleaned up: delete it again.
+        books.press(forDuration: 1.2)
+        app.buttons["Ordner bearbeiten"].tap()
+        app.buttons["folder-delete"].tap()
+        app.alerts.firstMatch.buttons["Löschen"].tap()
+        sleep(1)
+        backToList()
+        until(books, "exists == false", "folder not deleted")
 
         // Benachrichtigungen: radio, without "Nur Erwähnungen" in one-to-one chats.
         menu("Sommerfest")

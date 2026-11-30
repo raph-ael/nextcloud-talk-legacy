@@ -146,8 +146,8 @@ final class SessionStore {
     /// The login screen for another account is shown ("Konto hinzufügen").
     var adding = false
     private(set) var rooms: [RoomView] = []
-    /// Bumped on every `RoomsChanged`: a collapsed section leaves `rooms` equal, and
-    /// Observation skips equal assignments, so the sections read this instead.
+    /// Bumped on every `RoomsChanged`: a change of the folders or the sort order leaves
+    /// `rooms` equal, and Observation skips equal assignments, so the list reads this instead.
     private(set) var roomsEvents = 0
     private(set) var chats: [String: ChatState] = [:]
     /// The active account's connection (docs/connection.md); error texts read `.offline`.
@@ -499,6 +499,7 @@ final class SessionStore {
             userId = a.userId
             rooms = rt.session.rooms()
             roomsEvents &+= 1
+            folder = "all"
             recordings = rt.session.recordingNotices()
             connectionShown = .online
             setConnection(rt.connection)
@@ -958,6 +959,7 @@ final class SessionStore {
         }
         self.rooms = rooms
         roomsEvents &+= 1
+        checkFolder()
         // Group settings from the chat menu of a group that is gone.
         if let i = listPath.firstIndex(where: { if case .groupInfo(let t) = $0 { !rooms.contains { $0.token == t } } else { false } }) {
             listPath.removeSubrange(i...)
@@ -1678,19 +1680,57 @@ final class SessionStore {
         return try await s.reactions(token: token, messageId: messageId)
     }
 
-    // MARK: - Sections (docs/categories.md)
+    // MARK: - Folders (docs/folders.md)
 
-    /// "Favoriten", categories and "Chats" (or "Gruppen" and "Direktchats") from the core,
-    /// already filtered; collapsed sections are empty. Reads `roomsEvents` and the setting,
-    /// so a view using it redraws on every `RoomsChanged` (also a toggle) and when the
-    /// setting changes.
-    func sections(_ query: String) -> [SectionView] {
+    /// The chosen folder of the row above the list. Only in memory: after the start and
+    /// after an account switch it is "Alle Chats"; it falls back there when the folder goes
+    /// away (deleted, switched off, no agent any more).
+    var folder = "all"
+
+    /// The row above the list ("Alle Chats", the folders that fill themselves and are on,
+    /// own folders). Reads `roomsEvents`, so it follows every `RoomsChanged`.
+    func folders() -> [FolderView] {
         _ = roomsEvents
-        let split = Appearance.shared.splitChats
-        return session?.roomSections(query: query, activeToken: activeToken, split: split) ?? []
+        return session?.folders() ?? []
     }
 
-    /// "Sortierung" (docs/categories.md): `activity` or `alphabetical`. It lies with the
+    /// The chats of the chosen folder (a search ignores it), favourites first; the open
+    /// chat stays in "Ungelesen" while it is read.
+    func folderRooms(_ query: String) -> [SectionView] {
+        _ = roomsEvents
+        return session?.folderRooms(folder: folder, query: query, activeToken: activeToken) ?? []
+    }
+
+    /// The chats of any folder, without the open chat (the folder page, "Chats auswählen").
+    func folderRooms(of id: String, query: String = "") -> [SectionView] {
+        _ = roomsEvents
+        return session?.folderRooms(folder: id, query: query, activeToken: nil) ?? []
+    }
+
+    /// All folders for the page "Chat-Ordner", the switched-off suggestions included.
+    func folderSettings() -> [FolderView] {
+        _ = roomsEvents
+        return session?.folderSettings() ?? []
+    }
+
+    /// The server keeps own folders: "Ordner erstellen", "Zu Ordner hinzufügen".
+    var foldersSupported: Bool {
+        _ = roomsEvents
+        return session?.foldersSupported() ?? false
+    }
+
+    /// Own folders in the server's order (chat menu).
+    func customFolders() -> [FolderView] {
+        folderSettings().filter { $0.kind == "custom" }
+    }
+
+    /// Back to "Alle Chats" when the chosen folder is no longer in the row.
+    private func checkFolder() {
+        guard folder != "all", let s = session else { return }
+        if !s.folders().contains(where: { $0.id == folder }) { folder = "all" }
+    }
+
+    /// "Sortierung" (docs/folders.md): `activity` or `alphabetical`. It lies with the
     /// account on the server; read with `roomsEvents`, another device may change it.
     var sortOrder: String {
         _ = roomsEvents
@@ -1703,35 +1743,39 @@ final class SessionStore {
         Task { if let err = await s.setSortOrder(order: order) { Toast.show(err) } }
     }
 
-    /// Opens or closes a section; the core shows it at once and saves it on the server
-    /// (for all devices and Talk-Web). An error comes back as a toast.
-    func toggleSection(_ id: String) {
-        guard let s = session else { return }
-        Task { if let err = await s.toggleSection(id: id) { Toast.show(err) } }
+    /// Runs a folder or chat-menu change; the core's error text becomes a toast. True when
+    /// it worked.
+    @discardableResult
+    func folderChange(_ f: @escaping (TalkSession) async -> String?) async -> Bool {
+        guard let s = session else { return false }
+        if let error = await f(s) {
+            Toast.show(error)
+            return false
+        }
+        return true
+    }
+
+    /// "Ordner erstellen" with these chats; the new id, or nil after a toast.
+    func createFolder(_ name: String, tokens: [String]) async -> String? {
+        guard let s = session else { return nil }
+        let r = await s.createFolder(name: name, tokens: tokens)
+        if let error = r.error { Toast.show(error) }
+        return r.id
+    }
+
+    /// The folder menu's "Ordner bearbeiten" and "Ordner-Einstellungen": the page
+    /// "Chat-Ordner", for an own folder with that folder open on top.
+    func openFolderSettings(edit id: String? = nil) {
+        closeRoom()
+        listPath = [.settings, .settingsPage(.folders)] + (id.map { [.settingsPage(.folder($0))] } ?? [])
     }
 
     // MARK: - Chat menu (docs/settings.md)
-
-    var categoriesSupported: Bool { session?.categoriesSupported() ?? false }
-
-    /// Own categories in their order (read with `roomsEvents`, so menus stay current).
-    func customCategories() -> [CategoryView] {
-        _ = roomsEvents
-        return session?.categories().filter { $0.kind == "custom" } ?? []
-    }
 
     /// Runs a chat-menu change; the core's error text becomes a toast.
     func menuChange(_ f: @escaping (TalkSession) async -> String?) {
         guard let s = session else { return }
         Task { if let error = await f(s) { Toast.show(error) } }
-    }
-
-    func createCategory(_ name: String, with token: String) {
-        guard let s = session else { return }
-        Task {
-            let r = await s.createCategory(name: name, tokens: [token])
-            if let error = r.error { Toast.show(error) }
-        }
     }
 
     /// "Gruppeneinstellungen" from the chat menu: pushed on the list, the chat stays closed.

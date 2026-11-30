@@ -4,11 +4,15 @@ import UIKit
 /// Pages below "Einstellungen" (docs/settings.md), each a route on the navigation stack.
 enum SettingsPage: Hashable {
     case appearance, notifications, about
+    /// "Chat-Ordner" (docs/folders.md) and one own folder opened for editing.
+    case folders, folder(String)
 
     @MainActor @ViewBuilder
     func view(store: SessionStore) -> some View {
         switch self {
         case .appearance: AppearanceSettingsView(store: store)
+        case .folders: FolderSettingsView(store: store)
+        case .folder(let id): FolderEditView(store: store, id: id)
         case .notifications: NotificationSettingsView(store: store)
         case .about: AboutView()
         }
@@ -16,7 +20,7 @@ enum SettingsPage: Hashable {
 }
 
 /// Grouped list like the system settings, on the shared settings colours (docs/groups.md).
-private extension View {
+extension View {
     func settingsList(_ title: String) -> some View {
         listStyle(.insetGrouped)
             .listSectionSpacing(20)
@@ -158,15 +162,11 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
-                Toggle(isOn: $appearance.splitChats) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Gruppen und Direktchats trennen")
-                        Text("Eigene Abschnitte statt „Chats“")
-                            .font(.footnote)
-                            .foregroundStyle(Talk.muted)
-                    }
+                NavigationLink(value: Route.settingsPage(.folders)) {
+                    SettingsLabel(icon: "folder", text: "Chat-Ordner")
                 }
-                .accessibilityIdentifier("splitChats")
+                .accessibilityLabel("Chat-Ordner")
+                .accessibilityIdentifier("settings:Chat-Ordner")
                 .listRowBackground(Talk.groupedRow)
             } header: {
                 SettingsHeader("Chatliste")

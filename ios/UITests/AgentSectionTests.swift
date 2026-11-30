@@ -1,9 +1,10 @@
 import XCTest
 
-/// The section "KI-Agenten" (docs/categories.md "KI-Agenten") against the demo server
+/// The folder "KI-Agenten" (docs/folders.md "KI-Agenten") against the demo server
 /// (`cargo run -p talk-demo`, every login works): who wears the status emoji 🤖 has their
-/// chat in a section of its own, right below the favourites. Skipped unless `TALK_DEMO=1`;
-/// the server URL comes in `TALK_DEV_SERVER`. Screenshots are attachments named after the scene.
+/// chat in a folder of its own, between "Gruppen" and the own folders, and no longer under
+/// "Direktchats". Skipped unless `TALK_DEMO=1`; the server URL comes in `TALK_DEV_SERVER`.
+/// Screenshots are attachments named after the scene.
 final class AgentSectionTests: XCTestCase {
     private var app: XCUIApplication!
     private let env = ProcessInfo.processInfo.environment
@@ -30,8 +31,8 @@ final class AgentSectionTests: XCTestCase {
         add(a)
     }
 
-    private func head(_ title: String) -> XCUIElement { app.buttons["section:\(title)"] }
-    private var lenas: XCUIElementQuery { app.buttons.matching(identifier: "room:Lena Hoffmann") }
+    private func folder(_ name: String) -> XCUIElement { app.buttons["folder:\(name)"] }
+    private var lena: XCUIElement { app.buttons["room:Lena Hoffmann"] }
 
     private func until(_ e: XCUIElement, _ format: String, timeout: TimeInterval = 20, _ message: String) {
         let ok = XCTWaiter().wait(for: [expectation(for: NSPredicate(format: format), evaluatedWith: e)], timeout: timeout)
@@ -54,54 +55,49 @@ final class AgentSectionTests: XCTestCase {
         wait(for: [done], timeout: 10)
     }
 
-    /// The titles of the section heads on the screen, from the top.
-    private func heads() -> [String] {
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'section:'")).allElementsBoundByIndex
+    /// The folders of the row from the left.
+    private func row() -> [String] {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'folder:'")).allElementsBoundByIndex
             .filter(\.exists)
-            .sorted { $0.frame.minY < $1.frame.minY }
-            .map { String($0.identifier.dropFirst("section:".count)) }
+            .sorted { $0.frame.minX < $1.frame.minX }
+            .map { String($0.identifier.dropFirst("folder:".count)) }
     }
 
-    func testAgentsHaveTheirOwnSection() {
+    func testAgentsHaveTheirOwnFolder() {
         XCUIDevice.shared.appearance = .light
         mark(agent: true)
         app.launch()
 
         // The list tells it with its first full fetch.
-        let agents = head("KI-Agenten")
-        XCTAssertTrue(agents.waitForExistence(timeout: 40), "no section KI-Agenten")
-        let family = head("Familie & Freunde")
-        XCTAssertTrue(family.waitForExistence(timeout: 5), "no section Familie & Freunde")
-        XCTAssertEqual(Array(heads().prefix(3)), ["Favoriten", "KI-Agenten", "Familie & Freunde"])
-        XCTAssertEqual(agents.label, "KI-Agenten")
-        XCTAssertEqual(agents.value as? String, "ausgeklappt")
+        let agents = folder("KI-Agenten")
+        XCTAssertTrue(agents.waitForExistence(timeout: 40), "no folder KI-Agenten")
+        XCTAssertEqual(row(), ["Alle Chats", "Direktchats", "Gruppen", "KI-Agenten", "Familie & Freunde", "Arbeit"])
+        XCTAssertTrue(agents.label.hasPrefix("KI-Agenten, Ordner"), agents.label)
 
-        // Lena is in it, and still in her category.
-        until(lenas.element(boundBy: 1), "exists == true", "Lena is not listed twice")
-        XCTAssertEqual(lenas.count, 2)
-        let rows = lenas.allElementsBoundByIndex.map(\.frame.minY).sorted()
-        XCTAssertTrue(agents.frame.minY < rows[0] && rows[0] < family.frame.minY, "Lena is not under KI-Agenten")
-        XCTAssertGreaterThan(rows[1], family.frame.minY, "Lena left her category")
+        // Lena is in it, in "Alle Chats" and still in her own folder, but not a Direktchat.
+        agents.tap()
+        until(agents, "isSelected == true", "KI-Agenten not chosen")
+        until(lena, "exists == true", "Lena is not under KI-Agenten")
+        XCTAssertFalse(app.buttons["room:Tobias Krüger"].exists, "a person under KI-Agenten")
+        sleep(1)
         shot("01-ki-agenten")
+        folder("Direktchats").tap()
+        until(folder("Direktchats"), "isSelected == true", "Direktchats not chosen")
+        until(app.buttons["room:Tobias Krüger"], "exists == true", "Direktchats empty")
+        XCTAssertFalse(lena.exists, "the agent is still under Direktchats")
+        folder("Familie & Freunde").tap()
+        until(lena, "exists == true", "Lena left her own folder")
+        shot("02-eigener-ordner")
 
-        // Collapsed, the section is empty and its head says how many chats it has.
-        agents.tap()
-        until(agents, "value == 'eingeklappt'", "does not collapse")
-        XCTAssertEqual(agents.label, "KI-Agenten, 1 Chat")
-        XCTAssertEqual(lenas.count, 1, "the collapsed section still shows its chat")
-        shot("02-eingeklappt")
-        agents.tap()
-        until(agents, "value == 'ausgeklappt'", "does not expand")
-        until(lenas.element(boundBy: 1), "exists == true", "Lena is not back")
-
-        // Without the status the section is gone after the next start.
+        // Without the status the folder is gone after the next start.
         mark(agent: false)
         app.terminate()
         app.launch()
-        XCTAssertTrue(head("Favoriten").waitForExistence(timeout: 40))
-        until(agents, "exists == false", timeout: 40, "the section stays without an agent")
-        XCTAssertEqual(lenas.count, 1)
-        XCTAssertEqual(Array(heads().prefix(2)), ["Favoriten", "Familie & Freunde"])
+        XCTAssertTrue(folder("Alle Chats").waitForExistence(timeout: 40))
+        until(agents, "exists == false", timeout: 40, "the folder stays without an agent")
+        XCTAssertEqual(row(), ["Alle Chats", "Direktchats", "Gruppen", "Familie & Freunde", "Arbeit"])
+        folder("Direktchats").tap()
+        until(lena, "exists == true", "Lena is not back under Direktchats")
         shot("03-ohne-agent")
     }
 }

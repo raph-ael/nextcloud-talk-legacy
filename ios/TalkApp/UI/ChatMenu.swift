@@ -6,8 +6,8 @@ import SwiftUI
 struct ChatMenu: View {
     let store: SessionStore
     let room: RoomView
-    /// "Neue Kategorie …": the list asks for the name in an alert.
-    let onNewCategory: (String) -> Void
+    /// "Ordner erstellen …": the list asks for the name in an alert.
+    let onNewFolder: (String) -> Void
 
     private var token: String { room.token }
 
@@ -22,18 +22,22 @@ struct ChatMenu: View {
             let on = !room.isFavorite
             store.menuChange { await $0.setFavorite(token: token, on: on) }
         }
-        if store.categoriesSupported { categories }
+        if store.foldersSupported {
+            folders
+            removeFromFolder
+        }
         notifications
         if GroupInfoView.applies(room) {
             Button("Gruppeneinstellungen", systemImage: "gearshape") { store.openGroupSettings(token) }
         }
     }
 
-    /// Own categories with a tick each, then "Neue Kategorie …". A tick closes the menu:
-    /// iOS does not redraw an open menu, so the tick would only show on the next opening.
-    private var categories: some View {
+    /// "Zu Ordner hinzufügen" (docs/folders.md "Chat-Menü"): own folders with a tick each,
+    /// then "Ordner erstellen …". A tick closes the menu: iOS does not redraw an open menu,
+    /// so the tick would only show on the next opening.
+    private var folders: some View {
         Menu {
-            let custom = store.customCategories()
+            let custom = store.customFolders()
             ForEach(custom, id: \.id) { c in
                 Toggle(c.name, isOn: Binding(
                     get: { (store.room(token) ?? room).tagIds.contains(c.id) },
@@ -41,9 +45,21 @@ struct ChatMenu: View {
                 ))
             }
             if !custom.isEmpty { Divider() }
-            Button("Neue Kategorie …", systemImage: "plus") { onNewCategory(token) }
+            Button("Ordner erstellen …", systemImage: "plus") { onNewFolder(token) }
         } label: {
-            Label("Kategorie", systemImage: "folder")
+            Label("Zu Ordner hinzufügen", systemImage: "folder.badge.plus")
+        }
+    }
+
+    /// "Aus Ordner entfernen": only while an own folder is chosen and the chat is in it.
+    @ViewBuilder private var removeFromFolder: some View {
+        let id = store.folder
+        let current = (store.room(token) ?? room).tagIds
+        if current.contains(id), store.customFolders().contains(where: { $0.id == id }) {
+            Button("Aus Ordner entfernen", systemImage: "folder.badge.minus") {
+                let ids = current.filter { $0 != id }
+                store.menuChange { await $0.setRoomFolders(token: token, ids: ids) }
+            }
         }
     }
 
@@ -51,7 +67,7 @@ struct ChatMenu: View {
         // From the current list, not the one captured when the menu opened.
         var ids = (store.room(token) ?? room).tagIds.filter { custom.contains($0) && $0 != id }
         if on { ids.append(id) }
-        store.menuChange { await $0.setRoomCategories(token: token, ids: ids) }
+        store.menuChange { await $0.setRoomFolders(token: token, ids: ids) }
     }
 
     /// 1 "Alle Nachrichten", 2 "Nur Erwähnungen" (not in one-to-one chats), 3 "Aus".

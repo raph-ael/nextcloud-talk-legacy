@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// Conversation list with Signal's layout: sections from the core (Favoriten, categories,
-/// Chats), each collapsible, 48 pt avatars, two-line previews,
+/// Conversation list with Signal's layout: the row of folders above it (docs/folders.md),
+/// the chats of the chosen folder with "Favoriten" first, 48 pt avatars, two-line previews,
 /// unread badges, relative times (port of Android `RoomListScreen.kt`).
 struct RoomListView: View {
     @Bindable var store: SessionStore
     @State private var query = ""
     @State private var newMessage = false
-    /// Chat for which "Neue Kategorie …" asks the name.
-    @State private var newCategoryFor: String?
-    @State private var categoryName = ""
+    /// Chat for which "Ordner erstellen …" asks the name.
+    @State private var newFolderFor: String?
+    @State private var folderName = ""
     /// Account menu (two accounts and more) and what follows once it is closed.
     @State private var accountMenu = false
     @State private var afterMenu: AccountMenuAction?
@@ -17,12 +17,24 @@ struct RoomListView: View {
     @State private var search = MessageSearch(limit: 50)
 
     var body: some View {
-        // Sections from the core (docs/categories.md): filtered, collapsed ones reduced.
-        let sections = store.sections(query.trimmingCharacters(in: .whitespaces))
+        // The chosen folder from the core (docs/folders.md); a search goes over all chats.
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let sections = store.folderRooms(q)
+        let folders = store.folders()
+        let current = folders.first { $0.id == store.folder }
         let hits = search.query == query ? search.results : nil
         // Relative times ("5 Min.") need a clock.
         TimelineView(.periodic(from: .now, by: 30)) { context in
+          ScrollViewReader { proxy in
             List {
+                // Where a tap on a folder jumps to.
+                Color.clear
+                    .frame(height: 0)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Talk.background)
+                    .accessibilityHidden(true)
+                    .id(Self.top)
                 if !store.recordings.isEmpty {
                     RecordingBanners(notices: store.recordings, showRoom: true)
                         .listRowInsets(EdgeInsets())
@@ -32,18 +44,12 @@ struct RoomListView: View {
                 ForEach(sections, id: \.id) { section in
                     if section.title.isEmpty {
                         rows(section, now: context.date)
-                    } else if section.kind == "archived" {
-                        // No category behind it: it does not collapse (docs/categories.md).
+                    } else {
+                        // "Favoriten", "Chats", "Archiviert": plain titles, nothing collapses.
                         Section {
                             rows(section, now: context.date)
                         } header: {
                             PlainSectionTitle(title: section.title)
-                        }
-                    } else {
-                        Section {
-                            rows(section, now: context.date)
-                        } header: {
-                            SectionTitle(section: section) { store.toggleSection(section.id) }
                         }
                     }
                 }
@@ -51,17 +57,33 @@ struct RoomListView: View {
                     messageHits(hits, now: context.date)
                 }
                 if sections.isEmpty && (hits?.hits.isEmpty ?? true) {
-                    emptyList
-                        .frame(maxWidth: .infinity, minHeight: 24)
-                        .padding(32)
-                        .listRowBackground(Talk.background)
-                        .listRowSeparator(.hidden)
+                    if q.isEmpty, let current, current.kind != "all" {
+                        EmptyFolder(store: store, folder: current)
+                            .listRowBackground(Talk.background)
+                            .listRowSeparator(.hidden)
+                    } else {
+                        emptyList
+                            .frame(maxWidth: .infinity, minHeight: 24)
+                            .padding(32)
+                            .listRowBackground(Talk.background)
+                            .listRowSeparator(.hidden)
+                    }
                 }
             }
             .listStyle(.plain)
             .listSectionSpacing(.compact)
+            .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .background(Talk.background)
+            // The row of folders: fixed below the search field, hidden while searching and
+            // with only one folder.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if q.isEmpty && folders.count > 1 {
+                    FolderBar(store: store, folders: folders) { toTop(proxy) }
+                }
+            }
+            .onChange(of: store.folder) { toTop(proxy) }
+          }
         }
         .refreshable { await store.refresh() }
         .searchable(text: $query, prompt: "Suchen")
@@ -80,7 +102,7 @@ struct RoomListView: View {
             // docs/connection.md: the state as a line under the large title, always there so
             // the title does not move. An empty list still loading has its own spinner instead.
             ToolbarItem(placement: connectionPlacement) {
-                connectionIndicator(hidden: sections.isEmpty && query.isEmpty && store.connection == .connecting)
+                connectionIndicator(hidden: store.rooms.isEmpty && query.isEmpty && store.connection == .connecting)
             }
             ToolbarItem(placement: .topBarLeading) { ownAvatar }
             ToolbarItem(placement: .topBarTrailing) {
@@ -100,18 +122,26 @@ struct RoomListView: View {
         }) {
             AccountMenu(store: store) { afterMenu = $0 }
         }
-        .alert("Neue Kategorie", isPresented: Binding(
-            get: { newCategoryFor != nil },
-            set: { if !$0 { newCategoryFor = nil } }
+        .alert("Ordner erstellen", isPresented: Binding(
+            get: { newFolderFor != nil },
+            set: { if !$0 { newFolderFor = nil } }
         )) {
-            TextField("Name", text: $categoryName)
+            TextField("Name des Ordners", text: $folderName)
             Button("Abbrechen", role: .cancel) {}
-            Button("Anlegen") {
-                let name = categoryName.trimmingCharacters(in: .whitespaces)
-                if let token = newCategoryFor, !name.isEmpty { store.createCategory(name, with: token) }
+            Button("Erstellen") {
+                let name = folderName.trimmingCharacters(in: .whitespaces)
+                if let token = newFolderFor, !name.isEmpty {
+                    Task { _ = await store.createFolder(name, tokens: [token]) }
+                }
             }
-            .disabled(categoryName.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(folderName.trimmingCharacters(in: .whitespaces).isEmpty)
         }
+    }
+
+    private static let top = "folder-top"
+
+    private func toTop(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo(Self.top, anchor: .top)
     }
 
     /// "Nachrichten" with the hits under the chats; the next 50 once the end shows.
@@ -208,7 +238,7 @@ struct RoomListView: View {
         .accessibilityIdentifier("settings")
     }
 
-    /// A chat may stand in several sections, so the row ids carry the section.
+    /// Row ids carry the part of the list (`teilId:token`).
     private func rows(_ section: SectionView, now: Date) -> some View {
         ForEach(section.rooms.map { (key: "\(section.id):\($0.token)", room: $0) }, id: \.key) { row($0.room, now: now) }
     }
@@ -226,8 +256,8 @@ struct RoomListView: View {
         // Chat menu (docs/settings.md); VoiceOver offers it as an action of the row.
         .contextMenu {
             ChatMenu(store: store, room: room) { token in
-                categoryName = ""
-                newCategoryFor = token
+                folderName = ""
+                newFolderFor = token
             }
         }
         .accessibilityIdentifier("room:\(room.name)")
@@ -241,62 +271,8 @@ private struct RowPressStyle: ButtonStyle {
     }
 }
 
-/// Section head: the title with a small muted chevron that points down while open. The
-/// whole head toggles the section (docs/categories.md). Collapsed, the section is empty and
-/// the head shows what is new in it, with the parts of a chat row.
-private struct SectionTitle: View {
-    let section: SectionView
-    let onToggle: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button(action: onToggle) {
-            HStack(spacing: 6) {
-                Text(section.title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Talk.onSurface)
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(section.collapsed ? 0 : 90))
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: section.collapsed)
-                Spacer(minLength: 0)
-                if section.collapsed {
-                    if section.hasCall { Circle().fill(Talk.callDot).frame(width: 8, height: 8) }
-                    if section.unreadMention { Badge(text: "@", top: 0) }
-                    if section.unread > 0 {
-                        Badge(text: section.unread > 99 ? "99+" : "\(section.unread)", quiet: section.unreadQuiet, top: 0)
-                    }
-                }
-            }
-            .padding(.leading, 8)
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .textCase(nil)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(section.collapsed ? "eingeklappt" : "ausgeklappt")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("section:\(section.title)")
-    }
-
-    private var label: String {
-        var l = section.kind == "custom" ? "\(section.title), Kategorie" : section.title
-        guard section.collapsed else { return l }
-        l += section.total == 1 ? ", 1 Chat" : ", \(section.total) Chats"
-        if section.unread > 0 {
-            l += section.unread == 1 ? ", 1 ungelesene Nachricht" : ", \(section.unread) ungelesene Nachrichten"
-        }
-        if section.unreadMention { l += ", Erwähnung" }
-        if section.hasCall { l += ", laufender Anruf" }
-        return l
-    }
-}
-
-/// A section head that does nothing ("Archiviert", "Nachrichten"): the title alone.
+/// A title in the list ("Favoriten", "Chats", "Archiviert", "Nachrichten"): plain text,
+/// a heading for VoiceOver.
 private struct PlainSectionTitle: View {
     let title: String
 
@@ -381,7 +357,7 @@ private struct Badge: View {
     let text: String
     /// Grey instead of the accent (muted chats).
     var quiet = false
-    /// A chat row aligns at the top and moves the badge down a little; a section head centres it.
+    /// A chat row aligns at the top and moves the badge down a little.
     var top: CGFloat = 2
 
     var body: some View {

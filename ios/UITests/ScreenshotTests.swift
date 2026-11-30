@@ -45,9 +45,9 @@ final class ScreenshotTests: XCTestCase {
     }
 
     func testScenes() {
-        // chats: the list with both categories, avatars loaded.
-        XCTAssertTrue(app.buttons["section:Familie & Freunde"].waitForExistence(timeout: 30), "no categories")
-        XCTAssertTrue(app.buttons["section:Arbeit"].exists)
+        // chats: the list with the row of folders, avatars loaded.
+        XCTAssertTrue(app.buttons["folder:Familie & Freunde"].waitForExistence(timeout: 30), "no folders")
+        XCTAssertTrue(app.buttons["folder:Arbeit"].exists)
         sleep(4)
         shot("chats")
 
