@@ -27,10 +27,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,10 +49,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +86,8 @@ import org.wolkenfunk.app.ThemeMode
 import org.wolkenfunk.app.UiState
 import org.wolkenfunk.app.shownServer
 
-private enum class SettingsPage { APPEARANCE, NOTIFICATIONS, ABOUT }
+/** [depth]: how far below the start page; „Chat-Ordner“ opens from „Darstellung“. */
+private enum class SettingsPage(val depth: Int) { APPEARANCE(1), NOTIFICATIONS(1), ABOUT(1), FOLDERS(2) }
 
 /**
  * „Einstellungen“ (docs/settings.md): a screen of its own over the chat list; sub-pages
@@ -96,10 +97,13 @@ private enum class SettingsPage { APPEARANCE, NOTIFICATIONS, ABOUT }
 fun SettingsScreen(sessions: SessionManager, state: UiState, onBack: () -> Unit, onAddAccount: () -> Unit) {
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     BackHandler { if (page != null) page = null else onBack() }
+    // „Darstellung“ keeps its place while „Chat-Ordner“ is open over it.
+    val appearanceScroll = rememberScrollState()
+    if (page == null) LaunchedEffect(Unit) { appearanceScroll.scrollTo(0) }
     AnimatedContent(
         targetState = page,
         transitionSpec = {
-            if (targetState != null) {
+            if ((targetState?.depth ?: 0) > (initialState?.depth ?: 0)) {
                 slideInHorizontally { it } togetherWith slideOutHorizontally { -it / 4 }
             } else {
                 slideInHorizontally { -it / 4 } togetherWith slideOutHorizontally { it }
@@ -109,7 +113,12 @@ fun SettingsScreen(sessions: SessionManager, state: UiState, onBack: () -> Unit,
     ) { p ->
         when (p) {
             null -> SettingsHome(sessions, state, onBack, onAddAccount, onOpen = { page = it })
-            SettingsPage.APPEARANCE -> AppearancePage(sessions, state.roomsRev) { page = null }
+            SettingsPage.APPEARANCE -> AppearancePage(
+                sessions, state.roomsRev, appearanceScroll,
+                onFolders = { page = SettingsPage.FOLDERS },
+                onBack = { page = null },
+            )
+            SettingsPage.FOLDERS -> FoldersScreen(sessions, state) { page = SettingsPage.APPEARANCE }
             SettingsPage.NOTIFICATIONS -> NotificationsPage(sessions) { page = null }
             SettingsPage.ABOUT -> AboutPage { page = null }
         }
@@ -118,7 +127,12 @@ fun SettingsScreen(sessions: SessionManager, state: UiState, onBack: () -> Unit,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun SettingsScaffold(
+    title: String,
+    onBack: () -> Unit,
+    scroll: ScrollState = rememberScrollState(),
+    content: @Composable () -> Unit,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -127,7 +141,7 @@ private fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Compos
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(scroll)) {
             content()
             Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }
@@ -225,11 +239,11 @@ private fun NavRow(icon: ImageVector, title: String, value: String? = null, onCl
 // --- Darstellung ---------------------------------------------------------------------
 
 @Composable
-private fun AppearancePage(sessions: SessionManager, roomsRev: Int, onBack: () -> Unit) {
+private fun AppearancePage(sessions: SessionManager, roomsRev: Int, scroll: ScrollState, onFolders: () -> Unit, onBack: () -> Unit) {
     val store = (LocalContext.current.applicationContext as TalkApplication).appearance
     val look by store.state.collectAsStateWithLifecycle()
     val dark = isDarkTheme()
-    SettingsScaffold("Darstellung", onBack) {
+    SettingsScaffold("Darstellung", onBack, scroll) {
         // Preview with the real bubble styles; the own one in the chosen colour.
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
@@ -281,23 +295,9 @@ private fun AppearancePage(sessions: SessionManager, roomsRev: Int, onBack: () -
         SectionDivider()
 
         SectionTitle("Chatliste", Modifier.semantics { heading() })
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .toggleable(value = look.splitChats, role = Role.Switch) { store.setSplitChats(it) }
-                .padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Gruppen und Direktchats trennen", style = ListType.title)
-                Text("Eigene Abschnitte statt „Chats“", style = ListType.body, color = LocalTalkColors.current.muted)
-            }
-            Spacer(Modifier.width(16.dp))
-            Switch(checked = look.splitChats, onCheckedChange = null)
-        }
+        NavRow(TalkIcons.Folder, "Chat-Ordner", onClick = onFolders)
 
-        // „Sortierung“ lies with the account on the server (docs/categories.md): every
+        // „Sortierung“ lies with the account on the server (docs/folders.md): every
         // `RoomsChanged` may bring another value, also from another device.
         val sortOrder = remember(roomsRev) { sessions.sortOrder() }
         Column(Modifier.selectableGroup().semantics { contentDescription = "Sortierung" }) {

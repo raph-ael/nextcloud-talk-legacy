@@ -41,7 +41,6 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import uniffi.talk_ffi.CallIceCandidate
 import uniffi.talk_ffi.CallView
-import uniffi.talk_ffi.CategoryView
 import uniffi.talk_ffi.ChatPage
 import uniffi.talk_ffi.SearchResults
 import java.util.concurrent.atomic.AtomicInteger
@@ -75,6 +74,7 @@ import uniffi.talk_ffi.CoreEvent
 import uniffi.talk_ffi.CoreException
 import uniffi.talk_ffi.CoreListener
 import uniffi.talk_ffi.FileAttachment
+import uniffi.talk_ffi.FolderView
 import uniffi.talk_ffi.LoginFlow
 import uniffi.talk_ffi.EditDraft
 import uniffi.talk_ffi.MentionCandidate
@@ -211,7 +211,7 @@ data class UiState(
     /** Own Talk user id (for the own avatar); the login name until the server confirmed it. */
     val userId: String = "",
     val rooms: List<RoomView> = emptyList(),
-    /** Bumped on every `RoomsChanged`: sections may change (collapsed, categories) with equal rooms. */
+    /** Bumped on every `RoomsChanged`: folders and their counters may change with equal rooms. */
     val roomsRev: Int = 0,
     val chats: Map<String, ChatState> = emptyMap(),
     /** Connection of the shown account (docs/connection.md); a session begins as connecting. */
@@ -1436,16 +1436,33 @@ class SessionManager(private val context: Context) {
         scope.launch { groupAction(action) }
     }
 
-    /** The server keeps categories: the chat menu offers „Kategorie“. */
-    fun categoriesSupported(): Boolean = session?.categoriesSupported() ?: false
+    // --- folders (docs/folders.md) -------------------------------------------------------
 
-    /** All categories in order („Favoriten“ and „Chats“ included). */
-    fun categories(): List<CategoryView> = session?.categories().orEmpty()
+    /** The server keeps own folders: „Ordner erstellen“ and „Zu Ordner hinzufügen“ are offered. */
+    fun foldersSupported(): Boolean = session?.foldersSupported() ?: false
 
-    /** „Neue Kategorie …“ from the chat menu, with these chats in it; `false` (and a toast) on failure. */
-    suspend fun createCategory(name: String, tokens: List<String>): Boolean {
+    /** The row above the chat list; read again when `roomsRev` changes. */
+    fun folders(): List<FolderView> = session?.folders().orEmpty()
+
+    /** Every folder for the page „Chat-Ordner“, the switched-off suggestions included. */
+    fun folderSettings(): List<FolderView> = session?.folderSettings().orEmpty()
+
+    /**
+     * The chats of one folder, favourites first; a search ignores the folder. Read again when
+     * `roomsRev`, the folder, the search text or the open chat changes.
+     */
+    fun folderRooms(folder: String, query: String, activeToken: String?): List<SectionView> =
+        session?.folderRooms(folder, query, activeToken).orEmpty()
+
+    /** Puts a folder that fills itself into the row or takes it out (this device and account). */
+    fun setFolderEnabled(id: String, on: Boolean) {
+        session?.setFolderEnabled(id, on)?.let(::toast)
+    }
+
+    /** „Ordner erstellen“ with these chats in it; `false` (and a toast) on failure. */
+    suspend fun createFolder(name: String, tokens: List<String>): Boolean {
         val s = session ?: return toast("Keine Verbindung")
-        val error = s.createCategory(name, tokens).error ?: return true
+        val error = s.createFolder(name, tokens).error ?: return true
         return toast(error)
     }
 
@@ -1878,8 +1895,7 @@ class SessionManager(private val context: Context) {
         val found = if (q.isEmpty()) {
             rt.rooms.filter { !it.isArchived }
         } else {
-            // A chat may stand in several sections.
-            rt.session.roomSections(q, null, false).flatMap { it.rooms }.distinctBy { it.token }
+            rt.session.folderRooms("all", q, null).flatMap { it.rooms }
         }
         return found.filter(::shareable)
             .sortedWith(compareBy<RoomView> { it.isArchived }.thenByDescending { it.isFavorite }.thenByDescending { it.lastActivity })
@@ -2240,14 +2256,7 @@ class SessionManager(private val context: Context) {
 
     fun refresh() = scope.launch { runCatching { session?.refreshRooms() } }
 
-    /**
-     * The chat list in sections (docs/categories.md): filtered, collapsed ones are empty.
-     * `split`: „Gruppen“ and „Direktchats“ instead of „Chats“ (the device setting).
-     */
-    fun roomSections(query: String, activeToken: String?, split: Boolean): List<SectionView> =
-        session?.roomSections(query, activeToken, split).orEmpty()
-
-    /** „Sortierung“ of the shown account (docs/categories.md); read again when `roomsRev` changes. */
+    /** „Sortierung“ of the shown account (docs/folders.md); read again when `roomsRev` changes. */
     fun sortOrder(): String = session?.sortOrder() ?: "activity"
 
     /** `activity` or `alphabetical`; the list follows via `RoomsChanged`, an error comes as a toast. */
@@ -2255,14 +2264,6 @@ class SessionManager(private val context: Context) {
         val s = session ?: return
         scope.launch {
             s.setSortOrder(order)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
-        }
-    }
-
-    /** Opens or closes a section; the list follows via `RoomsChanged`, an error comes as a toast. */
-    fun toggleSection(id: String) {
-        val s = session ?: return
-        scope.launch {
-            s.toggleSection(id)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
     }
 

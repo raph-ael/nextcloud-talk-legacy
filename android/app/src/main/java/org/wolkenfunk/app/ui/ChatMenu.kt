@@ -10,65 +10,64 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import org.wolkenfunk.app.SessionManager
+import uniffi.talk_ffi.FolderView
 import uniffi.talk_ffi.RoomView
 
-private enum class MenuSheet { MAIN, CATEGORY, NOTIFICATIONS }
+private enum class MenuSheet { MAIN, FOLDERS, NOTIFICATIONS }
 
 /** One-to-one chats (incl. note-to-self and former one-to-one) have no „Nur Erwähnungen“. */
 private fun isOneToOne(room: RoomView) = room.roomType.toInt() in setOf(1, 5, 6)
 
 /**
  * Chat menu after a long press in the list (docs/settings.md „Chat-Menü“): avatar and
- * name, then the entries; „Kategorie“ and „Benachrichtigungen“ open a second sheet.
+ * name, then the entries; „Zu Ordner hinzufügen“ and „Benachrichtigungen“ open a second sheet.
+ * [folder] is the own folder chosen above the list, if one is: „Aus Ordner entfernen“
+ * takes the chat out of it (docs/folders.md „Chat-Menü“).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatMenu(sessions: SessionManager, room: RoomView, onDismiss: () -> Unit, onGroupSettings: () -> Unit) {
+fun ChatMenu(sessions: SessionManager, room: RoomView, folder: FolderView?, onDismiss: () -> Unit, onGroupSettings: () -> Unit) {
     var sheet by remember(room.token) { mutableStateOf(MenuSheet.MAIN) }
     var naming by remember(room.token) { mutableStateOf(false) }
-    val supported = remember(room.token) { sessions.categoriesSupported() }
+    val supported = remember(room.token) { sessions.foldersSupported() }
 
     if (naming) {
-        NewCategoryDialog(sessions, room.token, onDone = { naming = false; onDismiss() }, onCancel = { naming = false })
+        // „Ordner erstellen …“: created with this chat in it.
+        FolderNameDialog(initial = "", confirm = "Erstellen", onCancel = { naming = false }) { name ->
+            if (sessions.createFolder(name, listOf(room.token))) {
+                naming = false
+                onDismiss()
+            }
+        }
         return
     }
     ModalBottomSheet(
@@ -78,12 +77,12 @@ fun ChatMenu(sessions: SessionManager, room: RoomView, onDismiss: () -> Unit, on
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             when (sheet) {
                 MenuSheet.MAIN -> MainEntries(
-                    sessions, room, supported,
+                    sessions, room, supported, folder,
                     onDismiss = onDismiss,
                     onOpen = { sheet = it },
                     onGroupSettings = onGroupSettings,
                 )
-                MenuSheet.CATEGORY -> CategoryEntries(sessions, room, onNew = { naming = true })
+                MenuSheet.FOLDERS -> FolderEntries(sessions, room, onNew = { naming = true })
                 MenuSheet.NOTIFICATIONS -> NotificationEntries(room) { level ->
                     onDismiss()
                     sessions.chatAction { it.setNotificationLevel(room.token, level.toUByte()) }
@@ -116,7 +115,8 @@ private fun MenuHeader(sessions: SessionManager, room: RoomView) {
 private fun MainEntries(
     sessions: SessionManager,
     room: RoomView,
-    categoriesSupported: Boolean,
+    foldersSupported: Boolean,
+    folder: FolderView?,
     onDismiss: () -> Unit,
     onOpen: (MenuSheet) -> Unit,
     onGroupSettings: () -> Unit,
@@ -140,8 +140,14 @@ private fun MainEntries(
             sessions.chatAction { it.setFavorite(room.token, !favorite) }
         },
     )
-    if (categoriesSupported) {
-        SettingRow(TalkIcons.Label, "Kategorie", onClick = { onOpen(MenuSheet.CATEGORY) }, trailing = arrow)
+    if (foldersSupported) {
+        SettingRow(TalkIcons.Folder, "Zu Ordner hinzufügen", onClick = { onOpen(MenuSheet.FOLDERS) }, trailing = arrow)
+    }
+    if (folder != null && folder.kind == "custom" && folder.id in room.tagIds) {
+        SettingRow(TalkIcons.FolderOutline, "Aus Ordner entfernen", onClick = {
+            onDismiss()
+            sessions.chatAction { it.setRoomFolders(room.token, room.tagIds - folder.id) }
+        })
     }
     SettingRow(
         Icons.Filled.Notifications,
@@ -155,14 +161,14 @@ private fun MainEntries(
     }
 }
 
-/** Own categories with ticks; a tap toggles and the sheet stays open. */
+/** „Ordner wählen“: own folders with ticks; a tap toggles and the sheet stays open. */
 @Composable
-private fun CategoryEntries(sessions: SessionManager, room: RoomView, onNew: () -> Unit) {
-    val custom = remember(room.token) { sessions.categories().filter { it.kind == "custom" } }
+private fun FolderEntries(sessions: SessionManager, room: RoomView, onNew: () -> Unit) {
+    val custom = remember(room.token) { sessions.folderSettings().filter { it.kind == "custom" } }
     val ids = remember(custom) { custom.map { it.id }.toSet() }
     // Shown at once; follows the room again once the core reports the change.
     var checked by remember(room.tagIds) { mutableStateOf(room.tagIds.filter { it in ids }.toSet()) }
-    SheetTitle("Kategorie")
+    SheetTitle("Ordner wählen")
     for (c in custom) {
         val on = c.id in checked
         Row(
@@ -172,17 +178,18 @@ private fun CategoryEntries(sessions: SessionManager, room: RoomView, onNew: () 
                 .toggleable(value = on, role = Role.Checkbox) {
                     val next = if (on) checked - c.id else checked + c.id
                     checked = next
-                    sessions.chatAction { s -> s.setRoomCategories(room.token, custom.map { it.id }.filter { it in next }) }
+                    sessions.chatAction { s -> s.setRoomFolders(room.token, custom.map { it.id }.filter { it in next }) }
                 }
                 .padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(c.name, style = ListType.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(16.dp))
             Checkbox(checked = on, onCheckedChange = null)
         }
     }
     if (custom.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = LocalTalkColors.current.chip)
-    SettingRow(Icons.Filled.Add, "Neue Kategorie …", onClick = onNew)
+    SettingRow(Icons.Filled.Add, "Ordner erstellen …", onClick = onNew)
 }
 
 @Composable
@@ -215,39 +222,5 @@ private fun SheetTitle(text: String) {
         fontSize = 18.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).semantics { heading() },
-    )
-}
-
-/** „Neue Kategorie …“: name field as on the desktop page „Kategorien“, then created with this chat. */
-@Composable
-private fun NewCategoryDialog(sessions: SessionManager, token: String, onDone: () -> Unit, onCancel: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    val valid = name.isNotBlank() && !busy
-    fun create() {
-        if (!valid) return
-        busy = true
-        scope.launch {
-            if (sessions.createCategory(name.trim(), listOf(token))) onDone() else busy = false
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("Neue Kategorie") },
-        text = {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it.take(250) },
-                label = { Text("Name der Kategorie") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
-        },
-        confirmButton = { TextButton(onClick = { create() }, enabled = valid) { Text("Erstellen") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Abbrechen") } },
     )
 }

@@ -60,6 +60,11 @@ fun TalkApp(sessions: SessionManager) {
                 // Search and position of the chat list outlive an opened chat (docs/search.md „Antippen“).
                 val listSearch = rememberRoomListSearch()
                 val listState = rememberLazyListState()
+                // The folder chosen above the list (docs/folders.md): never stored, „Alle Chats“
+                // after the start and after switching the account.
+                var folder by rememberSaveable { mutableStateOf(FOLDER_ALL) }
+                // „Chat-Ordner“ over the list: "" is the page, else the own folder to edit.
+                var folderPage by rememberSaveable { mutableStateOf<String?>(null) }
                 var infoFor by rememberSaveable { mutableStateOf<String?>(null) }
                 // Group settings belong to the open chat, or come over the list from the chat menu.
                 if (infoFor != null && active != null && infoFor != active) infoFor = null
@@ -98,6 +103,9 @@ fun TalkApp(sessions: SessionManager) {
                             state,
                             listSearch,
                             listState,
+                            folder = folder,
+                            onFolder = { folder = it },
+                            onFolderSettings = { folderPage = it.orEmpty() },
                             onCompose = { composing = true },
                             onSettings = { settings = true },
                             onGroupSettings = { infoFor = it },
@@ -120,6 +128,18 @@ fun TalkApp(sessions: SessionManager) {
                     SettingsScreen(sessions, state, onBack = { settings = false }, onAddAccount = { adding = true })
                 }
                 if (settings && active != null) settings = false
+                if (folderPage != null && active != null) folderPage = null
+                var lastFolderPage by remember { mutableStateOf("") }
+                folderPage?.let { lastFolderPage = it }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = folderPage != null && active == null,
+                    enter = slideInHorizontally { it },
+                    exit = slideOutHorizontally { it },
+                ) {
+                    key(lastFolderPage) {
+                        FoldersScreen(sessions, state, start = lastFolderPage.ifEmpty { null }, onBack = { folderPage = null })
+                    }
+                }
                 val infoRoom = infoFor?.let { t -> state.rooms.find { it.token == t } }
                 var lastInfoRoom by remember { mutableStateOf<RoomView?>(null) }
                 if (infoRoom != null) lastInfoRoom = infoRoom

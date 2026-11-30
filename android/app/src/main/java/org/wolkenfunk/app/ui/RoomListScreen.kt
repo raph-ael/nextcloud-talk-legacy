@@ -1,9 +1,6 @@
 package org.wolkenfunk.app.ui
 
 import android.provider.Settings
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -12,7 +9,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -66,18 +61,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import org.wolkenfunk.app.TalkApplication
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -93,7 +80,6 @@ import org.wolkenfunk.app.SessionManager
 import org.wolkenfunk.app.UiState
 import uniffi.talk_ffi.ConnectionState
 import uniffi.talk_ffi.RoomView
-import uniffi.talk_ffi.SectionView
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,6 +88,11 @@ fun RoomListScreen(
     state: UiState,
     search: RoomListSearch,
     listState: LazyListState,
+    /** The folder chosen above the list (docs/folders.md); kept by the caller, in memory only. */
+    folder: String = FOLDER_ALL,
+    onFolder: (String) -> Unit = {},
+    /** Opens the page „Chat-Ordner“, or with an id that own folder for editing. */
+    onFolderSettings: (String?) -> Unit = {},
     onCompose: () -> Unit = {},
     onSettings: () -> Unit = {},
     onGroupSettings: (String) -> Unit = {},
@@ -118,14 +109,19 @@ fun RoomListScreen(
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
 
-    // Sections come from the core (filtered, collapsed ones reduced); recomputed on every
-    // RoomsChanged (roomsRev), new search text, another open chat and the setting
-    // „Gruppen und Direktchats trennen“.
-    val appearance = (LocalContext.current.applicationContext as TalkApplication).appearance
-    val split = appearance.state.collectAsStateWithLifecycle().value.splitChats
-    val sections = remember(state.roomsRev, state.rooms, query, state.activeToken, split) {
-        sessions.roomSections(query.trim(), state.activeToken, split)
+    // Folders and the list of the chosen one come from the core (docs/folders.md); read again
+    // on every RoomsChanged (roomsRev), new search text, another folder and another open chat.
+    val folders = remember(state.roomsRev, state.rooms) { sessions.folders() }
+    // The chosen folder is gone (deleted, switched off, no agent left): „Alle Chats“.
+    val chosen = folders.find { it.id == folder } ?: folders.firstOrNull()
+    val chosenId = chosen?.id ?: FOLDER_ALL
+    LaunchedEffect(chosenId) { if (chosenId != folder) onFolder(chosenId) }
+    // A search goes over all chats and hides the row, from the moment it opens.
+    val shownFolder = if (searching) FOLDER_ALL else chosenId
+    val sections = remember(state.roomsRev, state.rooms, query, state.activeToken, shownFolder) {
+        sessions.folderRooms(shownFolder, query.trim(), state.activeToken)
     }
+    val emptyFolder = sections.isEmpty() && !searching && chosen != null && chosen.kind != "all"
     // Relative times ("5 Min.") need a clock.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -188,7 +184,7 @@ fun RoomListScreen(
 
     // docs/connection.md: spinner next to the title, „Keine Verbindung“ below it when offline.
     val hint = connectionHint(state)
-    val listEmpty = sections.isEmpty() && query.isEmpty()
+    val listEmpty = sections.isEmpty() && query.isEmpty() && !emptyFolder
 
     Scaffold(
         floatingActionButton = {
@@ -262,6 +258,21 @@ fun RoomListScreen(
             )
         },
     ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+        // Above the list, not in it: the row stays while the list scrolls.
+        if (!searching && folders.size >= 2) {
+            FolderBar(
+                folders,
+                chosenId,
+                hasUnread = { id -> sessions.folderRooms(id, "", state.activeToken).any { s -> s.rooms.any { it.unreadMessages > 0 } } },
+                onPick = { id ->
+                    onFolder(id)
+                    scope.launch { listState.scrollToItem(0) }
+                },
+                onMarkRead = { id -> sessions.chatAction { it.markFolderRead(id) } },
+                onSettings = { f -> onFolderSettings(f.id.takeIf { f.kind == "custom" }) },
+            )
+        }
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
@@ -272,22 +283,16 @@ fun RoomListScreen(
                     refreshing = false
                 }
             },
-            modifier = Modifier.padding(padding).fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 if (query.isEmpty()) item(key = "recordings", contentType = "recordings") {
                     RecordingBanners(sessions) { sessions.openRoom(it) }
                 }
                 for (section in sections) {
+                    // „Favoriten“, „Chats“, „Archiviert“: plain titles, nothing collapses.
                     if (section.title.isNotEmpty()) {
-                        if (section.kind == "archived") {
-                            // No category behind it: it cannot be collapsed (docs/categories.md „Suche“).
-                            item(key = "h-${section.id}", contentType = "title") { SectionTitle(section.title) }
-                        } else {
-                            item(key = "h-${section.id}", contentType = "header") {
-                                SectionHeader(section) { sessions.toggleSection(section.id) }
-                            }
-                        }
+                        item(key = "h-${section.id}", contentType = "title") { SectionTitle(section.title) }
                     }
                     items(section.rooms, key = { "${section.id}:${it.token}" }, contentType = { "room" }) { room ->
                         RoomRow(room, sessions, now, onMenu = { menuFor = room.token }) { sessions.openRoom(room.token) }
@@ -307,6 +312,11 @@ fun RoomListScreen(
                     sections.isNotEmpty() || hits.isNotEmpty() -> {}
                     // The hits to this search text are still on their way.
                     inMessages && search.resultsFor?.first != q -> {}
+                    emptyFolder && chosen != null -> item(key = "empty-folder", contentType = "empty") {
+                        FolderEmpty(chosen, Modifier.fillParentMaxSize()) {
+                            onFolderSettings(chosen.id.takeIf { chosen.kind == "custom" })
+                        }
+                    }
                     // Empty list (docs/connection.md): still loading, really empty, or offline
                     // (then the header says so and the middle stays free).
                     !listEmpty || state.connection == ConnectionState.ONLINE -> item {
@@ -334,6 +344,7 @@ fun RoomListScreen(
                 }
             }
         }
+        }
     }
 
     val menuRoom = menuFor?.let { t -> state.rooms.find { it.token == t } }
@@ -341,6 +352,7 @@ fun RoomListScreen(
     menuRoom?.let { r ->
         ChatMenu(
             sessions, r,
+            folder = chosen.takeIf { !searching },
             onDismiss = { menuFor = null },
             onGroupSettings = { menuFor = null; onGroupSettings(r.token) },
         )
@@ -351,76 +363,7 @@ fun RoomListScreen(
     }
 }
 
-/**
- * Section title („Favoriten“, a category, „Chats“), tappable over the full width to collapse it.
- * A small muted chevron next to the title points right when collapsed, down when open.
- */
-@Composable
-private fun SectionHeader(section: SectionView, onToggle: () -> Unit) {
-    val reduceMotion = rememberReduceMotion()
-    val angle by animateFloatAsState(
-        targetValue = if (section.collapsed) 0f else 90f,
-        animationSpec = if (reduceMotion) snap() else tween(150),
-        label = "chevron",
-    )
-    val total = section.total.toInt()
-    val unread = section.unread.toInt()
-    val label = buildString {
-        append(section.title)
-        if (section.kind == "custom") append(", Kategorie")
-        if (section.collapsed) {
-            append(if (total == 1) ", 1 Chat" else ", $total Chats")
-            if (unread > 0) append(if (unread == 1) ", 1 ungelesene Nachricht" else ", $unread ungelesene Nachrichten")
-            if (section.unreadMention) append(", Erwähnung")
-            if (section.hasCall) append(", laufender Anruf")
-        }
-    }
-    val colors = LocalTalkColors.current
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .clearAndSetSemantics {
-                contentDescription = label
-                role = Role.Button
-                stateDescription = if (section.collapsed) "eingeklappt" else "ausgeklappt"
-            }
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),
-    ) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                section.title,
-                style = ListType.section,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.muted,
-                modifier = Modifier.padding(start = 4.dp).size(20.dp).rotate(angle),
-            )
-        }
-        // Collapsed means empty: what is new in it stands here, with the parts of a chat row.
-        if (section.collapsed && (section.hasCall || section.unreadMention || unread > 0)) {
-            Row(
-                Modifier.padding(start = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (section.hasCall) Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF2FB35A)))
-                if (section.unreadMention) Badge("@", colors.accent, top = 0.dp)
-                if (unread > 0) {
-                    Badge(if (unread > 99) "99+" else unread.toString(), if (section.unreadQuiet) mutedBadge() else colors.accent, top = 0.dp)
-                }
-            }
-        }
-    }
-}
-
-/** A section title that is no button: „Archiviert“ and „Nachrichten“ of a search. */
+/** A title in the list: „Favoriten“, „Chats“, „Archiviert“ and „Nachrichten“ of a search. */
 @Composable
 private fun SectionTitle(title: String) {
     Text(
@@ -543,10 +486,10 @@ private fun RoomRow(room: RoomView, sessions: SessionManager, now: Long, onMenu:
 
 /** Grey count of muted chats; dark enough for white text in both designs. */
 @Composable
-private fun mutedBadge(): Color = if (isDarkTheme()) Color(0xFF5C5C61) else LocalTalkColors.current.muted
+internal fun mutedBadge(): Color = if (isDarkTheme()) Color(0xFF5C5C61) else LocalTalkColors.current.muted
 
 @Composable
-private fun Badge(text: String, color: Color, top: Dp = 2.dp) {
+internal fun Badge(text: String, color: Color, top: Dp = 2.dp) {
     Box(
         Modifier
             .padding(top = top)
