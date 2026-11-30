@@ -142,11 +142,14 @@ Die Windows-CI signiert mit Azure Artifact Signing (früher Trusted Signing), de
 - **Eine veröffentlichte Version ersetzen:** `release-windows.sh` lehnt eine schon veröffentlichte Versionsnummer ab. `REPLACE_PUBLISHED=1` hebt das für einen bewussten Lauf auf, zusammen mit `RUN_ID=<CI-Lauf>`. Wer die Version schon installiert hat, merkt davon nichts (gleiche Nummer, kein Update); sein nächstes Update kann einmal der volle Installer sein statt des Unterschieds. Danach in `latest.json` auf dem Server Größe und SHA-256 des Windows-Eintrags nachziehen, das Kanal-Skript schreibt die Datei nicht. So ersetzt am 2026-11-30: 0.6.16 mit eingebundener C-Laufzeit.
 
 **Ablage des Updaters:** `%LOCALAPPDATA%\wolkenfunk-updater`.
-- `installer.exe`: Kopie des Installers der installierten Version, rund 130 MB. Aus ihr und der Blockmap entsteht das nächste Update, geladen wird nur der Unterschied (gemessen: 10 bis 13 MB statt 130 MB).
-- `pending\`: das zuletzt geladene Update, noch einmal rund 130 MB. Der Ordner wird erst geleert, wenn das nächste Update kommt.
-- Der Ordner wächst nicht: Nach dem ersten Update sind es rund 260 MB, nach jedem weiteren wieder genauso viel. Geprüft über vier Updates in Folge (0.6.14 → 0.6.15 → 0.6.16 → zwei Testbauten), auch Programmordner, `%APPDATA%\Wolkenfunk` und `%TEMP%` bleiben gleich groß.
-- Für den Teil-Download braucht der Server die Blockmap der neuen Version. Die der alten braucht er nur beim ersten Update nach einer Installation von Hand, danach liegt sie in der Ablage. Fehlt sie, lädt die App den ganzen Installer.
-- Die Deinstallation entfernt das Programm. Die Einstellungen in `%APPDATA%\Wolkenfunk` bleiben mit Absicht (`deleteAppDataOnUninstall`), die Ablage des Updaters bleibt aber auch liegen: Das Deinstallationsprogramm von electron-builder kennt sie nicht.
+- `installer.exe` und `current.blockmap`: Kopie des Installers der installierten Version, rund 130 MB, und seine Blockmap. Aus beiden entsteht das nächste Update, geladen wird nur der Unterschied (gemessen: 10 bis 13 MB statt 130 MB). Sie bleiben liegen.
+- `pending\`: das geladene Update, noch einmal rund 130 MB. Der Ordner bleibt, bis das Update beim Beenden installiert ist. Beim ersten Start danach löscht ihn die App: `update.ts` räumt auf, sobald der Feed meldet, dass die laufende Version die neueste ist. In einem Lauf, der ein neueres Update gefunden hat, löscht sie nichts.
+- Bis 0.6.16 blieb `pending\` bis zum nächsten Update liegen, der Ordner hatte dann dauerhaft rund 260 MB. Jetzt sind es rund 124 MB, während ein Update wartet doppelt so viel.
+- Sonst wächst nichts: Programmordner, `%APPDATA%\Wolkenfunk` und `%TEMP%` blieben über vier Updates in Folge gleich groß (2026-11-29, 0.6.14 → 0.6.15 → 0.6.16 → zwei Testbauten).
+- Für den Teil-Download braucht der Server die Blockmap der neuen Version. Die der alten braucht er nur beim ersten Update nach einer Installation von Hand, danach liegt sie in der Ablage. Fehlt sie oder passt sie nicht zu `installer.exe`, lädt die App den ganzen Installer.
+- Die Deinstallation entfernt das Programm und die Ablage des Updaters (`customUnInstall` in `desktop/packaging/windows/installer.nsh`). Die Einstellungen in `%APPDATA%\Wolkenfunk` bleiben mit Absicht (`deleteAppDataOnUninstall`).
+- Bei einem Update und beim Drüberinstallieren läuft der alte Deinstaller ebenfalls, dann immer mit `/KEEP_APP_DATA`. Daran erkennt der Zusatz die echte Deinstallation: Ohne diese Prüfung würde er den Installer löschen, der gerade läuft, und die Grundlage des nächsten Teil-Downloads.
+- Geprüft am 2026-11-30 in der Test-VM mit zwei Testbauten: 0.6.16 → Testbau 1 (`pending\` nach dem ersten Start weg), Testbau 1 von Hand drüber (Ablage bleibt), → Testbau 2 (Teil-Download 9,9 MB, `pending\` bleibt bei laufender App liegen, nach Installation und Start weg), Deinstallation über „Installierte Apps“ (Ablage weg, `%APPDATA%\Wolkenfunk` bleibt).
 
 ## macOS signieren
 

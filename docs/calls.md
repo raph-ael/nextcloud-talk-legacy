@@ -547,6 +547,15 @@ bis zur Antwort. Der Text unter der Frage kommt aus `NSLocalNetworkUsageDescript
   macOS „Got local network blocked notification“ ins Log, danach nicht mehr; bei „Nicht erlauben“
   bleibt für TCP die Kernel-Zeile „tcp drop outgoing … reason: NECP“.
 
+**Windows, Dialog der Firewall:** Beim ersten Anruf fragt die Windows-Firewall „Möchten Sie
+öffentlichen und privaten Netzwerken den Zugriff auf diese App gestatten?“. Der Dialog liegt über
+der Anrufansicht und hat den Fokus: Tastenkürzel wie Auflegen gehen an ihn, solange er offen ist.
+- **Anrufe brauchen die Freigabe nicht:** Die Frage gilt eingehenden Verbindungen, Ton und Bild
+  laufen über den Server. Gemessen am 2026-11-30 mit 0.6.16 unter Windows 11 23H2: Der Dialog
+  blieb den ganzen Anruf über offen, der Ton kam in beide Richtungen an.
+- „Abbrechen“ legt für die App eine Regel an, die eingehende Verbindungen sperrt.
+- **Offen:** was die Frage auslöst und ob sie sich vermeiden lässt.
+
 ## Tests
 
 - **Bot-Gegenstelle:** `talk-cli call …` (Feature `call-bot`) ruft an, nimmt an, sendet
