@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { withAttachment, type CategoryView, type RoomView, type SearchHit, type SectionView } from '@shared/core'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { withAttachment, type FolderView, type RoomView, type SearchHit } from '@shared/core'
 import {
   clearSearch,
+  editFolder,
   getState,
   moreHits,
   moveHit,
@@ -12,11 +13,11 @@ import {
   openSettings,
   searchable,
   searchKey,
+  selectFolder,
   setQuery,
   setScope,
   shownConnection,
   shownRooms,
-  toggleSection,
   useStore,
 } from '../store'
 import { listTime } from '../format'
@@ -28,7 +29,7 @@ import { NewMessage } from './NewMessage'
 import { OwnAvatar } from './AccountMenu'
 import { MessageMenu, type MenuItem } from './MessageMenu'
 import { GearIcon } from './Settings'
-import { NameDialog } from './Categories'
+import { NameDialog } from './Folders'
 import { isGroupRoom, LEVELS } from './GroupInfo'
 
 
@@ -42,7 +43,11 @@ function hitCount(total: number): string {
 
 export function Sidebar() {
   const searchRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLElement>(null)
+  const folders = useStore((s) => s.folders)
+  const folder = useStore((s) => s.folder)
   const sections = useStore((s) => s.sections)
+  const sectionsOf = useStore((s) => s.sectionsOf)
   const query = useStore((s) => s.query)
   const scope = useStore((s) => s.scope)
   const results = useStore((s) => s.hits)
@@ -59,13 +64,14 @@ export function Sidebar() {
   const composing = useStore((s) => s.composing)
   const [canManage, setCanManage] = useState(false)
   const [chatMenu, setChatMenu] = useState<{ token: string; x: number; y: number } | null>(null)
+  const [folderMenu, setFolderMenu] = useState<{ folder: FolderView; x: number; y: number; unread: boolean } | null>(null)
   const now = useNow(30_000)
 
   // Known after the first room list: ask again when the chat menu opens.
   useEffect(() => {
     let alive = true
     window.talk
-      .categoriesSupported()
+      .foldersSupported()
       .then((ok) => alive && setCanManage(ok))
       .catch(() => {})
     return () => {
@@ -74,6 +80,27 @@ export function Sidebar() {
   }, [account, chatMenu])
 
   const onRoomMenu = useCallback((token: string, x: number, y: number) => setChatMenu({ token, x, y }), [])
+  const closeFolderMenu = useCallback(() => setFolderMenu(null), [])
+
+  // A click on a folder, also on the chosen one: the list starts at its top (docs/folders.md).
+  const onFolder = useCallback((id: string) => {
+    selectFolder(id)
+    if (listRef.current) listRef.current.scrollTop = 0
+  }, [])
+  // The rows of another folder have arrived: they start at the top as well.
+  useLayoutEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0
+  }, [sectionsOf])
+
+  // „Alle als gelesen markieren“ shows when a chat of the folder has something unread, also
+  // one on „Aus“ (the counter leaves those out): the rows say it.
+  const onFolderMenu = useCallback((f: FolderView, x: number, y: number) => {
+    void window.talk
+      .folderRooms(f.id, '', getState().activeToken)
+      .then((parts) => parts.some((part) => part.rooms.some((r) => r.unreadMessages > 0)))
+      .catch(() => f.unread > 0)
+      .then((unread) => setFolderMenu({ folder: f, x, y, unread }))
+  }, [])
 
   // Ctrl+F, Ctrl+Shift+F and the magnifier of the chat (docs/search.md).
   useEffect(() => {
@@ -109,7 +136,12 @@ export function Sidebar() {
   const hits = searching ? (results?.hits ?? []) : []
   // Over all chats the list grows by 50 hits anyway (`moreHits`).
   const rows = scope && hits.length > rowLimit ? hits.slice(0, rowLimit) : hits
-  const empty = sections.every((s) => s.total === 0)
+  const empty = sections.every((s) => s.rooms.length === 0)
+  // A search goes over all chats: no row of folders then (docs/folders.md „Die Leiste“).
+  const browsing = !scope && query.trim() === ''
+  const chosenFolder = folders.find((f) => f.id === folder)
+  // „Alle Chats“ without any chat is the empty chat list (docs/connection.md), not an empty folder.
+  const emptyFolder = browsing && sectionsOf === folder && empty && !(folder === 'all' && noRooms)
   const noHits = !searching || (current && hits.length === 0)
   const stillLoading = searching && !scope && !!results && results.chatsDone < results.chatsTotal
 
@@ -131,7 +163,7 @@ export function Sidebar() {
     }
   }
   // Nothing to list yet (docs/connection.md „Leere Chatliste“): the circle in the middle
-  // stands for the one in the header. `noRooms` is ahead of the sections by one answer.
+  // stands for the one in the header. `noRooms` is ahead of the list by one answer.
   const loadingList = empty && noRooms && !query && shown === 'connecting'
 
   return (
@@ -202,7 +234,10 @@ export function Sidebar() {
         </div>
       </div>
       <RecordingBanners />
+      {browsing && folders.length > 1 && <FolderBar folders={folders} chosen={folder} onChoose={onFolder} onMenu={onFolderMenu} />}
       <nav
+        ref={listRef}
+        id="chat-list"
         className="room-list"
         aria-label={scope ? 'Treffer' : 'Chats'}
         onScroll={(e) => {
@@ -216,12 +251,7 @@ export function Sidebar() {
         {!scope &&
           sections.map((section) => (
             <div key={section.id} role="group" aria-label={section.title || undefined}>
-              {section.title &&
-                (section.kind === 'archived' ? (
-                  <h3 className="list-section">{section.title}</h3>
-                ) : (
-                  <SectionHeader section={section} />
-                ))}
+              {section.title && <h3 className="list-section">{section.title}</h3>}
               {section.rooms.map((room) => (
                 <RoomItem
                   key={`${section.id}:${room.token}`}
@@ -258,6 +288,20 @@ export function Sidebar() {
             Ältere Nachrichten werden noch geladen ({results.chatsDone} von {results.chatsTotal} Chats)
           </p>
         )}
+        {emptyFolder && (
+          <div className="folder-empty">
+            <p className="muted">{folder === 'unread' ? 'Keine ungelesenen Chats' : 'Keine Chats in diesem Ordner'}</p>
+            {chosenFolder?.kind === 'custom' ? (
+              <button className="pill-btn" onClick={() => editFolder(folder)}>
+                Ordner bearbeiten
+              </button>
+            ) : (
+              <button className="pill-btn" onClick={() => editFolder(null)}>
+                Ordner-Einstellungen
+              </button>
+            )}
+          </div>
+        )}
         {!scope && empty && query && noHits && <p className="muted center pad">Keine Treffer</p>}
         {!scope && empty && !query && noRooms && connection === 'online' && <p className="muted center pad">Noch keine Chats</p>}
         {!scope && loadingList && <div className="spinner small quiet list-loading" role="status" aria-label="Verbinde …" />}
@@ -266,10 +310,12 @@ export function Sidebar() {
         <ChatMenu
           key={chatMenu.token}
           {...chatMenu}
-          categoriesSupported={canManage}
+          foldersSupported={canManage}
+          searching={!browsing}
           onClose={() => setChatMenu(null)}
         />
       )}
+      {folderMenu && <FolderMenu key={folderMenu.folder.id} {...folderMenu} onClose={closeFolderMenu} />}
     </aside>
   )
 }
@@ -330,52 +376,178 @@ const HitRow = memo(function HitRow({
   )
 })
 
-/**
- * Head of a section: the whole row opens and closes it; the chevron turns down when open.
- * Collapsed, the section is empty and the head shows what is new in it, with the parts of
- * a chat row (docs/categories.md).
- */
-function SectionHeader({ section }: { section: SectionView }) {
-  const { collapsed, unread, unreadQuiet, unreadMention, hasCall } = section
-  const label = [
-    section.kind === 'custom' ? `${section.title}, Kategorie` : section.title,
-    ...(collapsed
-      ? [
-          section.total === 1 ? '1 Chat' : `${section.total} Chats`,
-          unread === 1 ? '1 ungelesene Nachricht' : unread > 0 ? `${unread} ungelesene Nachrichten` : '',
-          unreadMention ? 'Erwähnung' : '',
-          hasCall ? 'laufender Anruf' : '',
-        ]
-      : []),
+/** „Arbeit, Ordner, 7 ungelesene Nachrichten, Erwähnung“ (docs/folders.md „Barrierefreiheit“). */
+function folderLabel(f: FolderView): string {
+  return [
+    f.name,
+    'Ordner',
+    f.unread === 1 ? '1 ungelesene Nachricht' : f.unread > 0 ? `${f.unread} ungelesene Nachrichten` : '',
+    f.unreadMention ? 'Erwähnung' : '',
+    f.hasCall ? 'laufender Anruf' : '',
   ]
     .filter(Boolean)
     .join(', ')
+}
+
+/**
+ * The row of folders between the search field and the chat list (docs/folders.md „Die
+ * Leiste“): tabs in one line that scrolls sideways without a scroll bar. A click chooses,
+ * ← → Pos1 Ende move the choice, a right click or the context-menu key opens the menu.
+ */
+function FolderBar({
+  folders,
+  chosen,
+  onChoose,
+  onMenu,
+}: {
+  folders: FolderView[]
+  chosen: string
+  onChoose: (id: string) => void
+  onMenu: (folder: FolderView, x: number, y: number) => void
+}) {
+  const bar = useRef<HTMLDivElement>(null)
+  // More folders than fit: the row fades out at the side where more follow.
+  const [more, setMore] = useState({ start: false, end: false })
+  const ids = folders.map((f) => f.id).join('\n')
+
+  const measure = useCallback(() => {
+    const el = bar.current
+    if (!el) return
+    const start = el.scrollLeft > 1
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setMore((m) => (m.start === start && m.end === end ? m : { start, end }))
+  }, [])
+
+  useEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [measure])
+
+  // The chosen folder comes into view, in the middle where there is room on both sides.
+  useLayoutEffect(() => {
+    const el = bar.current
+    const tab = el?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (!el || !tab) return
+    const left = tab.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' })
+    measure()
+  }, [chosen, ids, measure])
+
+  function onKey(e: KeyboardEvent<HTMLButtonElement>, f: FolderView, i: number) {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault()
+      const r = e.currentTarget.getBoundingClientRect()
+      onMenu(f, r.left, r.bottom + 4)
+      return
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const to =
+      e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? folders.length - 1 : -1
+    const next = folders[to]
+    if (to < 0 || !next) return
+    e.preventDefault()
+    onChoose(next.id)
+    bar.current?.querySelectorAll<HTMLElement>('[role="tab"]')[to]?.focus({ preventScroll: true })
+  }
+
   return (
-    <h3 className="list-section section-head">
-      <button
-        className="section-toggle"
-        aria-expanded={!section.collapsed}
-        aria-label={label}
-        onClick={() => void toggleSection(section.id)}
-      >
-        <span className="ellipsis">{section.title}</span>
-        <svg className={`chevron${section.collapsed ? '' : ' open'}`} viewBox="0 0 16 16" width="12" height="12" aria-hidden>
-          <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" d="M6 3.5l4.5 4.5L6 12.5" />
-        </svg>
-        {collapsed && (hasCall || unreadMention || unread > 0) && (
-          <span className="room-indicators section-indicators" aria-hidden>
-            {hasCall && <span className="call-dot" title="Laufender Anruf" />}
-            {unreadMention && (
-              <span className="badge mention" title="Erwähnt">
-                @
+    <div
+      ref={bar}
+      className={`folder-bar${more.start ? ' more-start' : ''}${more.end ? ' more-end' : ''}`}
+      role="tablist"
+      aria-label="Ordner"
+      onScroll={measure}
+      // A mouse wheel turns up and down: here it moves the row sideways.
+      onWheel={(e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY
+      }}
+    >
+      {folders.map((f, i) => {
+        const on = f.id === chosen
+        return (
+          <button
+            key={f.id}
+            role="tab"
+            className={`folder-tab${on ? ' on' : ''}`}
+            aria-selected={on}
+            aria-controls="chat-list"
+            aria-label={folderLabel(f)}
+            aria-haspopup="menu"
+            title={f.name}
+            tabIndex={on ? 0 : -1}
+            data-folder={f.id}
+            onClick={() => onChoose(f.id)}
+            onKeyDown={(e) => onKey(e, f, i)}
+            onContextMenu={(e: MouseEvent<HTMLButtonElement>) => {
+              e.preventDefault()
+              // The context-menu key also ends up here (without a pointer position).
+              if (e.clientX === 0 && e.clientY === 0) {
+                const r = e.currentTarget.getBoundingClientRect()
+                onMenu(f, r.left, r.bottom + 4)
+              } else onMenu(f, e.clientX, e.clientY)
+            }}
+          >
+            {/* The name in both weights: the tab keeps its width when it is chosen. */}
+            <span className="folder-name" data-name={f.name}>
+              {f.name}
+            </span>
+            {(f.hasCall || f.unreadMention || f.unread > 0) && (
+              <span className="folder-indicators" aria-hidden>
+                {f.hasCall && <span className="call-dot" />}
+                {f.unreadMention && <span className="badge mention">@</span>}
+                {f.unread > 0 && <span className={`badge${f.unreadQuiet ? ' quiet' : ''}`}>{f.unread > 99 ? '99+' : f.unread}</span>}
               </span>
             )}
-            {unread > 0 && <span className={`badge${unreadQuiet ? ' quiet' : ''}`}>{unread > 99 ? '99+' : unread}</span>}
-          </span>
-        )}
-      </button>
-    </h3>
+          </button>
+        )
+      })}
+    </div>
   )
+}
+
+/** Menu of a folder (docs/folders.md „Menü eines Ordners“); the focus goes back to its tab. */
+function FolderMenu({
+  folder,
+  x,
+  y,
+  unread,
+  onClose,
+}: {
+  folder: FolderView
+  x: number
+  y: number
+  unread: boolean
+  onClose: () => void
+}) {
+  const [open, setOpen] = useState(true)
+  const trigger = useRef(document.activeElement as HTMLElement | null)
+  // Once the menu is gone the focus goes back to the tab (keyboard).
+  useEffect(() => {
+    if (open) return
+    onClose()
+    const t = trigger.current
+    if (t?.isConnected && (document.activeElement === document.body || document.activeElement === null)) t.focus()
+  }, [open, onClose])
+  const items: MenuItem[] = []
+  if (unread)
+    items.push({
+      label: 'Alle als gelesen markieren',
+      onSelect: () =>
+        void window.talk
+          .markFolderRead(folder.id)
+          .catch(() => 'Keine Verbindung')
+          .then((e) => e && toast(e)),
+    })
+  items.push(
+    folder.kind === 'custom'
+      ? { label: 'Ordner bearbeiten', onSelect: () => editFolder(folder.id) }
+      : { label: 'Ordner-Einstellungen', onSelect: () => editFolder(null) },
+  )
+  return open ? <MessageMenu x={x} y={y} items={items} label={`Ordner-Menü ${folder.name}`} onClose={() => setOpen(false)} /> : null
 }
 
 /** docs/connection.md: small, thin and muted, next to a title. */
@@ -501,24 +673,6 @@ function BellOffIcon() {
   )
 }
 
-/** Own categories of the menu „Kategorie ›“ (docs/settings.md). */
-function useCustomCategories(enabled: boolean): CategoryView[] {
-  const rooms = useStore((s) => s.rooms)
-  const [list, setList] = useState<CategoryView[]>([])
-  useEffect(() => {
-    if (!enabled) return
-    let alive = true
-    window.talk
-      .categories()
-      .then((l) => alive && setList(l.filter((c) => c.kind === 'custom')))
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [enabled, rooms])
-  return list
-}
-
 /**
  * Chat menu (docs/settings.md): right click, context-menu key or Shift+F10 on a chat in the
  * list. Changes come back as `roomsChanged`, so the entries show the new state.
@@ -527,17 +681,23 @@ function ChatMenu({
   token,
   x,
   y,
-  categoriesSupported,
+  foldersSupported,
+  searching,
   onClose,
 }: {
   token: string
   x: number
   y: number
-  categoriesSupported: boolean
+  foldersSupported: boolean
+  /** A search lists all chats and hides the row of folders: nothing to take a chat out of. */
+  searching: boolean
   onClose: () => void
 }) {
   const room = useStore((s) => s.rooms.find((r) => r.token === token) ?? null)
-  const categories = useCustomCategories(categoriesSupported)
+  // The own folders in the order of the row; it follows every `roomsChanged`.
+  const all = useStore((s) => s.folders)
+  const own = useMemo(() => all.filter((f) => f.kind === 'custom'), [all])
+  const chosen = useStore((s) => s.folder)
   const [menuOpen, setMenuOpen] = useState(true)
   const [naming, setNaming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -566,31 +726,39 @@ function ChatMenu({
     label: room.isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen',
     onSelect: () => report(window.talk.setFavorite(token, !room.isFavorite)),
   })
-  if (categoriesSupported) {
-    const own = categories.map((c) => c.id)
+  /** The own folders the chat is in right now: the menu stays open while the list follows. */
+  const current = () => {
+    const now = getState().rooms.find((r) => r.token === token)?.tagIds ?? room.tagIds
+    return now.filter((id) => own.some((f) => f.id === id))
+  }
+  if (foldersSupported)
     items.push({
       kind: 'submenu',
-      label: 'Kategorie',
+      label: 'Zu Ordner hinzufügen',
+      title: 'Ordner wählen',
       items: [
-        ...categories.map(
-          (c): MenuItem => ({
+        ...own.map(
+          (f): MenuItem => ({
             kind: 'check',
-            label: c.name,
-            checked: room.tagIds.includes(c.id),
+            label: f.name,
+            checked: room.tagIds.includes(f.id),
             keepOpen: true,
             onSelect: () => {
-              // The newest state: the menu stays open while the list follows.
-              const now = getState().rooms.find((r) => r.token === token)?.tagIds ?? room.tagIds
-              const ids = now.filter((id) => own.includes(id))
-              report(window.talk.setRoomCategories(token, ids.includes(c.id) ? ids.filter((id) => id !== c.id) : [...ids, c.id]))
+              const ids = current()
+              report(window.talk.setRoomFolders(token, ids.includes(f.id) ? ids.filter((id) => id !== f.id) : [...ids, f.id]))
             },
           }),
         ),
-        ...(categories.length > 0 ? [{ kind: 'separator' } as MenuItem] : []),
-        { label: 'Neue Kategorie …', onSelect: () => setNaming(true) },
+        ...(own.length > 0 ? [{ kind: 'separator' } as MenuItem] : []),
+        { label: 'Ordner erstellen …', onSelect: () => setNaming(true) },
       ],
     })
-  }
+  // Only while an own folder is chosen and the chat stands in it.
+  if (!searching && own.some((f) => f.id === chosen) && room.tagIds.includes(chosen))
+    items.push({
+      label: 'Aus Ordner entfernen',
+      onSelect: () => report(window.talk.setRoomFolders(token, current().filter((id) => id !== chosen))),
+    })
   items.push({
     kind: 'submenu',
     label: 'Benachrichtigungen',
@@ -616,9 +784,9 @@ function ChatMenu({
 
   async function create(name: string) {
     setBusy(true)
-    const res = await window.talk.createCategory(name, [token]).catch(() => ({ id: null, error: 'Keine Verbindung' }))
+    const res = await window.talk.createFolder(name, [token]).catch(() => ({ id: null, error: 'Keine Verbindung' }))
     setBusy(false)
-    if (res.error || !res.id) toast(res.error ?? 'Kategorie konnte nicht erstellt werden')
+    if (res.error || !res.id) toast(res.error ?? 'Ordner konnte nicht erstellt werden')
     else setNaming(false)
   }
 
@@ -627,7 +795,7 @@ function ChatMenu({
       {menuOpen && <MessageMenu x={x} y={y} items={items} label={`Chat-Menü ${room.name}`} onClose={closeMenu} />}
       {naming && (
         <NameDialog
-          title="Neue Kategorie"
+          title="Ordner erstellen"
           initial=""
           confirm="Erstellen"
           busy={busy}

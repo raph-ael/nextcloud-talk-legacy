@@ -9,24 +9,23 @@ import { toast, useCall } from '../call/store'
 import { chooseCamera, chooseMicrophone, chooseSpeaker } from '../call/devices'
 import { CameraPreview, deviceOptions, MicLevel, useDevices, useMedia } from '../call/DeviceControls'
 import { playTestTone } from '../call/tones'
-import { setSplitChats, useAppearance } from '../appearance'
 import { AccentSwatches, AppearancePreview, LayoutChoice, ThemeChoice } from './AppearanceControls'
 import { Avatar } from './Avatar'
-import { Categories } from './Categories'
+import { Folders } from './Folders'
 import { ConfirmDialog } from './Modal'
 import { accountRowLabel, chooseAccount, countLabel, PlusIcon, useSwitchLocked } from './AccountMenu'
 import appIcon from '../../../../resources/icons/128x128.png'
 
 const IS_MAC = navigator.platform.startsWith('Mac')
 
-const TITLES: Record<Exclude<SettingsPage, 'categories'>, string> = {
+const TITLES: Record<Exclude<SettingsPage, 'folders'>, string> = {
   general: 'Allgemein',
   appearance: 'Darstellung',
   media: 'Audio und Video',
   about: 'Über Wolkenfunk',
 }
 
-/** „Sortierung“ of the chat list (docs/categories.md). */
+/** „Sortierung“ of the chat list (docs/folders.md). */
 const SORTS: { order: SortOrder; label: string }[] = [
   { order: 'activity', label: 'Letzte Aktivität' },
   { order: 'alphabetical', label: 'Name (A–Z)' },
@@ -35,29 +34,17 @@ const SORTS: { order: SortOrder; label: string }[] = [
 export function Settings() {
   const page = useStore((s) => s.settings) ?? 'appearance'
   const account = useStore((s) => s.account)
-  const [categories, setCategories] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    let alive = true
-    window.talk
-      .categoriesSupported()
-      .then((ok) => alive && setCategories(ok))
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [account])
 
   // The chosen row gets the focus when the settings open.
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>('.settings-nav-row[aria-current="page"]')?.focus()
   }, [])
 
-  // Esc goes back to the chats; „Kategorien“ handles Esc itself („Chats auswählen“ has steps).
+  // Esc goes back to the chats; „Chat-Ordner“ handles Esc itself (a folder and „Chats auswählen“ are steps).
   useEffect(() => {
-    if (page === 'categories') return
+    if (page === 'folders') return
     function onKey(e: KeyboardEvent) {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const active = document.activeElement
@@ -73,7 +60,7 @@ export function Settings() {
     { page: 'general', label: 'Allgemein', icon: <GearIcon /> },
     { page: 'appearance', label: 'Darstellung', icon: <BrushIcon /> },
     { page: 'media', label: 'Audio und Video', icon: <MicIcon /> },
-    ...(categories ? [{ page: 'categories' as const, label: 'Kategorien', icon: <ChatIcon /> }] : []),
+    { page: 'folders', label: 'Chat-Ordner', icon: <ChatIcon /> },
     { page: 'about', label: 'Über Wolkenfunk', icon: <InfoIcon /> },
   ]
   const selected = page
@@ -118,8 +105,8 @@ export function Settings() {
         </div>
       </aside>
       {confirmLogout && account && <LogoutDialog name={account.name} server={account.server} onClose={() => setConfirmLogout(false)} />}
-      {page === 'categories' ? (
-        <Categories />
+      {page === 'folders' ? (
+        <Folders />
       ) : (
         <section className="chat settings-page" aria-label={TITLES[page]}>
           <header className="pane-header settings-page-header">
@@ -263,9 +250,8 @@ function GeneralPage() {
   )
 }
 
-/** „Darstellung“: preview, design, accent, view and chat list; every change applies at once. */
+/** „Darstellung“: preview, design, accent, view and sorting; every change applies at once. */
 function AppearancePage() {
-  const { splitChats } = useAppearance()
   const sortOrder = useStore((s) => s.sortOrder)
   return (
     <>
@@ -287,16 +273,6 @@ function AppearancePage() {
           Ansicht
         </h3>
         <LayoutChoice labelledBy="settings-layout" />
-      </section>
-      <section className="settings-section">
-        <h3 className="settings-heading">Chatliste</h3>
-        <button className="settings-row" role="switch" aria-checked={splitChats} onClick={() => setSplitChats(!splitChats)}>
-          <span className="settings-text">
-            <span>Gruppen und Direktchats trennen</span>
-            <span className="person-sub wrap">Eigene Abschnitte statt „Chats“</span>
-          </span>
-          <span className={`switch${splitChats ? ' on' : ''}`} aria-hidden />
-        </button>
       </section>
       <section className="settings-section">
         <h3 className="settings-heading" id="settings-sort">

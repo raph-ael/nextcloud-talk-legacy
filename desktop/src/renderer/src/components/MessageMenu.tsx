@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 
 /**
  * One entry. Plain entries close the menu and run `onSelect`. `check` and `radio` show their
- * state (`keepOpen`: the menu stays, e.g. toggling categories); `submenu` opens on hover or →.
+ * state (`keepOpen`: the menu stays, e.g. toggling folders); `submenu` opens on hover or →.
+ * `title` names an open submenu when it says more than the entry („Ordner wählen“).
  */
 export type MenuItem =
   | {
@@ -23,7 +24,7 @@ export type MenuItem =
     }
   | { kind: 'check'; label: string; checked: boolean; onSelect: () => void; keepOpen?: boolean }
   | { kind: 'radio'; label: string; checked: boolean; onSelect: () => void }
-  | { kind: 'submenu'; label: string; items: MenuItem[] }
+  | { kind: 'submenu'; label: string; title?: string; items: MenuItem[] }
   | { kind: 'separator' }
 
 /**
@@ -147,7 +148,7 @@ export function MessageMenu({
           key={open.index}
           level={1}
           items={subItems}
-          label={sub?.kind === 'submenu' ? sub.label : undefined}
+          label={sub?.kind === 'submenu' ? (sub.title ?? sub.label) : undefined}
           anchor={anchors.current.get(open.index) ?? null}
           autoFocus={open.focus}
           anchors={null}

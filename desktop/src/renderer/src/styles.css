@@ -648,40 +648,94 @@ body.resizing {
   font-weight: 600;
   letter-spacing: -0.08px;
 }
-/* Section heads are buttons (docs/categories.md): title, then a muted chevron. */
-.list-section.section-head {
-  padding: 0;
+/* The row of folders between the search field and the chat list (docs/folders.md): tabs in
+   one line that scrolls sideways without a scroll bar. The chosen one is filled and bolder,
+   the others have no background and are muted. */
+.folder-bar {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 0 16px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.section-toggle {
+.folder-bar::-webkit-scrollbar {
+  display: none;
+}
+/* More folders than fit: the row fades out where more follow. */
+.folder-bar.more-start {
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
+.folder-bar.more-end {
+  mask-image: linear-gradient(to left, transparent, #000 28px);
+}
+.folder-bar.more-start.more-end {
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+.folder-tab {
   display: flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  padding: 12px 14px 8px;
-  border-radius: 8px;
-  font: inherit;
-  text-align: left;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.03px;
+  white-space: nowrap;
 }
-.section-toggle:focus-visible {
+.folder-tab:hover {
+  background: var(--fill);
+}
+.folder-tab.on {
+  background: var(--fill-pressed);
+  color: var(--text);
+}
+.folder-tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-.section-toggle .chevron {
+/* The name is laid out in the bold weight too, so a tab keeps its width when it is chosen. */
+.folder-name {
+  display: inline-grid;
+  max-width: 24ch;
+  font-weight: 500;
+}
+.folder-name,
+.folder-name::after {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folder-name::after {
+  content: attr(data-name);
+  height: 0;
+  visibility: hidden;
+  font-weight: 600;
+}
+.folder-tab.on .folder-name {
+  font-weight: 600;
+}
+.folder-indicators {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex-shrink: 0;
-  color: var(--text-muted);
-  transition: transform 150ms ease;
 }
-.section-toggle:hover .chevron {
-  color: var(--text);
+/* An empty folder: the text and its button in the middle of the list. */
+.folder-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100%;
+  padding: 24px 14px 24px 4px;
+  text-align: center;
 }
-.chevron.open {
-  transform: rotate(90deg);
-}
-@media (prefers-reduced-motion: reduce) {
-  .section-toggle .chevron {
-    transition: none;
-  }
+.folder-empty p {
+  margin: 0;
 }
 .room {
   display: flex;
@@ -3931,26 +3985,41 @@ a.settings-row:focus-visible {
   }
 }
 
-/* Page „Kategorien“: a row is the name button plus ↑ ↓ and the menu. */
-.category-row {
+/* Page „Chat-Ordner“: an own folder is the name button plus ↑ ↓; the others carry
+   „Entfernen“ or „Hinzufügen“ at the end. */
+.folder-own-row {
   display: flex;
   align-items: center;
   gap: 2px;
   padding-right: 6px;
 }
-.category-row > .settings-row {
+.folder-own-row > .settings-row {
   flex: 1;
   min-width: 0;
 }
-.category-row .icon-button:disabled {
+.folder-own-row .icon-button:disabled {
   opacity: 0.35;
   cursor: default;
   background: none;
   color: var(--text-muted);
 }
-.icon-spacer {
-  width: 32px;
+.folder-row .pill-btn {
   flex-shrink: 0;
+}
+.folder-row .pill-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.settings-intro,
+.settings-note {
+  margin: 0;
+  padding: 0 14px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+.settings-note {
+  margin-top: 12px;
 }
 
 /* Dialogs on the shared modal (confirmations, member sheet, choices, edit form) */
@@ -4539,16 +4608,4 @@ a.settings-row:focus-visible {
 }
 [data-layout='compact'] .appearance-preview .msg:hover {
   background: none;
-}
-
-/* Head of a collapsed section: what is new in it, at the right edge (docs/categories.md). */
-.section-indicators {
-  margin: 0 0 0 auto;
-  padding-left: 8px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-/* The compact row ends 4 px further right: the head's counter stands above the rows' ones. */
-[data-layout='compact'] .section-indicators {
-  margin-right: -4px;
 }

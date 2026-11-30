@@ -76,7 +76,7 @@ export interface RoomView {
   lastCommonReadMessage: number
   lastMessage: MessagePreview | null
   isFavorite: boolean
-  /** A 1:1 with a KI agent: listed under „KI-Agenten“ (docs/categories.md). */
+  /** A 1:1 with a KI agent: it stands in the folder „KI-Agenten“ (docs/folders.md). */
   isAgent: boolean
   isArchived: boolean
   readOnly: boolean
@@ -99,7 +99,7 @@ export interface RoomView {
   canDelete: boolean
   /** Group link on (room type 3). */
   isPublic: boolean
-  /** Our categories it is in (docs/categories.md); the list uses `roomSections`. */
+  /** The own folders it is in (docs/folders.md); the list uses `folderRooms`. */
   tagIds: string[]
 }
 
@@ -223,40 +223,39 @@ export interface UserView {
   subline: string
 }
 
-/** One section of the chat list (docs/categories.md). */
+/** One part of the list of a folder (docs/folders.md). */
 export interface SectionView {
-  /** For `toggleSection`; row keys are section id + token (a chat may be in several). */
+  /** `favorites`, `chats`, or in a search `archived`. Row keys are part id + token. */
   id: string
-  /** `archived` only in a search: archived chats whose name matches. No category behind it. */
-  kind: 'favorites' | 'agents' | 'custom' | 'other' | 'groups' | 'direct' | 'archived'
-  /** Empty when it is the only section: then no header. */
+  /** „Favoriten“, „Chats“ or „Archiviert“; empty when it is the only part: then no title. */
   title: string
-  collapsed: boolean
-  /** Rows to show: none when collapsed. */
   rooms: RoomView[]
-  /** All chats in the section, hidden ones included. */
-  total: number
-  /** For the head while collapsed: unread messages of all its chats; muted ones do not count. */
+}
+
+/** „Sortierung“ of the chats in every folder (docs/folders.md). */
+export type SortOrder = 'activity' | 'alphabetical'
+
+/** A folder: a tab of the row above the chat list, or a line of the page „Chat-Ordner“. */
+export interface FolderView {
+  /** For `folderRooms` and the menus: `all`, `unread`, `direct`, `groups`, `agents` or the id of an own folder. */
+  id: string
+  /** Only `custom` can be renamed, deleted, moved and filled; the four in between fill themselves. */
+  kind: 'all' | 'unread' | 'direct' | 'groups' | 'agents' | 'custom'
+  name: string
+  /** The line under the name of a folder that fills itself on the page „Chat-Ordner“; else empty. */
+  hint: string
+  /** In the row. Always true from `folders()`; false from `folderSettings()` for a suggestion. */
+  enabled: boolean
+  /** Chats in it (not archived). */
+  chats: number
+  /** Unread messages of its chats; chats on „Aus“ do not count. */
   unread: number
   /** Show `unread` in grey like the number of a quiet chat: nothing in it counts for the badge. */
   unreadQuiet: boolean
-  /** For the head while collapsed: an unread mention in one of its chats. */
+  /** An unread mention in one of its chats. */
   unreadMention: boolean
-  /** For the head while collapsed: a running call in one of its chats. */
+  /** A running call in one of its chats. */
   hasCall: boolean
-}
-
-/** „Sortierung“ of the chats in every section (docs/categories.md). */
-export type SortOrder = 'activity' | 'alphabetical'
-
-/** A category on the page "Kategorien" (docs/categories.md). */
-export interface CategoryView {
-  id: string
-  /** Only `custom` can be renamed, deleted and filled. */
-  kind: 'favorites' | 'custom' | 'other'
-  name: string
-  roomCount: number
-  collapsed: boolean
 }
 
 /** Opening or creating a conversation: its token, or a German error text. */
@@ -615,8 +614,6 @@ export interface Appearance {
   accent: string
   /** „Ansicht“ (docs/compact-view.md). */
   layout: Layout
-  /** „Gruppen und Direktchats trennen“ (docs/categories.md). */
-  splitChats: boolean
 }
 
 /** „Sprechblasen“ or „Kompakt“ (docs/compact-view.md). */
@@ -766,27 +763,34 @@ export interface TalkApi {
   /** Who reacted: own first, then newest first. */
   reactions(token: string, messageId: number): Promise<ReactionView[]>
 
-  // --- categories (docs/categories.md); changes resolve to a German error text or null ---
-  /** The chat list in sections; again on `roomsChanged`, a new search text or another open chat. */
-  /** `split`: „Gruppen“ and „Direktchats“ instead of „Chats“ (the device setting). */
-  roomSections(query: string, activeToken: string | null, split: boolean): Promise<SectionView[]>
-  /** Opens or closes a section (saved on the server; the list follows via `roomsChanged`). */
-  toggleSection(id: string): Promise<string | null>
+  // --- folders (docs/folders.md); changes resolve to a German error text or null ---
+  /** The row above the chat list; again on `roomsChanged`. With one entry there is no row. */
+  folders(): Promise<FolderView[]>
+  /** For the page „Chat-Ordner“: also the folders that fill themselves and are switched off. */
+  folderSettings(): Promise<FolderView[]>
+  /**
+   * The chats of a folder, favourites first; again on `roomsChanged`, another folder, search
+   * text or open chat. A search ignores the folder. „Ungelesen“ keeps `activeToken`.
+   */
+  folderRooms(folder: string, query: string, activeToken: string | null): Promise<SectionView[]>
+  /** Puts a folder that fills itself into the row or takes it out (this device and account). */
+  setFolderEnabled(id: string, on: boolean): Promise<string | null>
+  /** „Alle als gelesen markieren“ in the menu of a folder. */
+  markFolderRead(id: string): Promise<string | null>
   /** „Sortierung“ of the account shown; read again on `roomsChanged`. */
   sortOrder(): Promise<SortOrder>
   /** Saved on the server where it knows the setting; resolves to a German error or null. */
   setSortOrder(order: SortOrder): Promise<string | null>
-  /** The server keeps categories: offer „Kategorien“ in the settings. */
-  categoriesSupported(): Promise<boolean>
-  /** All categories in order, "Favoriten" and "Chats" included. */
-  categories(): Promise<CategoryView[]>
-  createCategory(name: string, tokens: string[]): Promise<{ id: string | null; error: string | null }>
-  renameCategory(id: string, name: string): Promise<string | null>
-  deleteCategory(id: string): Promise<string | null>
-  /** -1 up, 1 down. */
-  moveCategory(id: string, offset: number): Promise<string | null>
-  /** Exactly these chats are in the category afterwards. */
-  setCategoryRooms(id: string, tokens: string[]): Promise<string | null>
+  /** The server keeps own folders: offer „Ordner erstellen“ and „Zu Ordner hinzufügen“. */
+  foldersSupported(): Promise<boolean>
+  createFolder(name: string, tokens: string[]): Promise<{ id: string | null; error: string | null }>
+  renameFolder(id: string, name: string): Promise<string | null>
+  /** The chats stay. */
+  deleteFolder(id: string): Promise<string | null>
+  /** -1 towards the start, 1 towards the end, among the own folders. */
+  moveFolder(id: string, offset: number): Promise<string | null>
+  /** Exactly these chats are in the own folder afterwards. */
+  setFolderRooms(id: string, tokens: string[]): Promise<string | null>
 
   // --- groups (docs/groups.md); changes resolve to a German error text or null ---
   /** Whether "Neue Gruppe" is offered. */
@@ -814,8 +818,8 @@ export interface TalkApi {
   // --- chat menu (docs/settings.md); a German error text or null --------------------
   /** Shows at once (`roomsChanged`), taken back on failure. */
   setFavorite(token: string, on: boolean): Promise<string | null>
-  /** The chat is in exactly these own categories afterwards. */
-  setRoomCategories(token: string, ids: string[]): Promise<string | null>
+  /** The chat is in exactly these own folders afterwards. */
+  setRoomFolders(token: string, ids: string[]): Promise<string | null>
   /** „Als gelesen markieren“. */
   markRoomRead(token: string): Promise<string | null>
 
@@ -823,9 +827,8 @@ export interface TalkApi {
   appearance(): Promise<Appearance>
   /** Applies at once everywhere; the main process answers with `appearanceChanged`. */
   setAppearance(theme: Theme, accent: string): Promise<void>
-  /** Both answer with `appearanceChanged` too. */
+  /** Answers with `appearanceChanged` too. */
   setLayout(layout: Layout): Promise<void>
-  setSplitChats(on: boolean): Promise<void>
   /** The setup of the first start (docs/settings.md): done, and „Weiter“ in its first step. */
   setupDone(): Promise<boolean>
   finishSetup(): Promise<void>

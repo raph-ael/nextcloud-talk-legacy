@@ -88,17 +88,19 @@ interface NativeSession {
   existingDirect(userId: string): string | null
   deleteMessage(token: string, messageId: number): Promise<string | null>
   reactions(token: string, messageId: number): Promise<unknown>
-  roomSections(query: string, activeToken: string | null, split?: boolean): unknown
-  toggleSection(id: string): Promise<string | null>
+  folders(): unknown
+  folderSettings(): unknown
+  folderRooms(folder: string, query: string, activeToken: string | null): unknown
+  setFolderEnabled(id: string, on: boolean): string | null
+  markFolderRead(id: string): Promise<string | null>
   sortOrder(): string
   setSortOrder(order: string): Promise<string | null>
-  categoriesSupported(): boolean
-  categories(): unknown
-  createCategory(name: string, tokens: string[]): Promise<unknown>
-  renameCategory(id: string, name: string): Promise<string | null>
-  deleteCategory(id: string): Promise<string | null>
-  moveCategory(id: string, offset: number): Promise<string | null>
-  setCategoryRooms(id: string, tokens: string[]): Promise<string | null>
+  foldersSupported(): boolean
+  createFolder(name: string, tokens: string[]): Promise<unknown>
+  renameFolder(id: string, name: string): Promise<string | null>
+  deleteFolder(id: string): Promise<string | null>
+  moveFolder(id: string, offset: number): Promise<string | null>
+  setFolderRooms(id: string, tokens: string[]): Promise<string | null>
   canCreateGroups(): boolean
   searchUsers(query: string, excludeToken: string | null): Promise<unknown>
   openDirect(userId: string): Promise<unknown>
@@ -114,7 +116,7 @@ interface NativeSession {
   groupLink(token: string): string
   setNotificationLevel(token: string, level: number): Promise<string | null>
   setFavorite(token: string, on: boolean): Promise<string | null>
-  setRoomCategories(token: string, ids: string[]): Promise<string | null>
+  setRoomFolders(token: string, ids: string[]): Promise<string | null>
   markRoomRead(token: string): Promise<string | null>
   leaveNeedsModerator(token: string): Promise<boolean>
   leaveGroup(token: string): Promise<string | null>
@@ -214,8 +216,6 @@ interface Settings {
   openAtLogin: boolean
   /** „Ansicht“: bubbles or the compact view (docs/compact-view.md). */
   layout: Layout
-  /** „Gruppen und Direktchats trennen“ (docs/categories.md). */
-  splitChats: boolean
   /** The setup of the first start is done (docs/settings.md); it never comes back. */
   setupDone: boolean
 }
@@ -230,16 +230,16 @@ function loadSettings(): Settings {
     accent: DEFAULT_ACCENT,
     openAtLogin: false,
     layout: 'bubbles',
-    splitChats: true,
     setupDone: false,
   }
   try {
     const stored = { ...defaults, ...(JSON.parse(readFileSync(settingsFile, 'utf8')) as Partial<Settings>) }
+    // „Gruppen und Direktchats trennen“ is gone (docs/folders.md): the old value is dropped.
+    delete (stored as { splitChats?: unknown }).splitChats
     if (!THEMES.includes(stored.theme)) stored.theme = 'system'
     if (!ACCENTS.some((a) => a.id === stored.accent)) stored.accent = DEFAULT_ACCENT
     stored.openAtLogin = stored.openAtLogin === true
     if (!LAYOUTS.includes(stored.layout)) stored.layout = 'bubbles'
-    stored.splitChats = stored.splitChats !== false
     stored.setupDone = stored.setupDone === true
     return stored
   } catch {
@@ -1337,7 +1337,7 @@ function windowBackground(): string {
 }
 
 function appearance(): Appearance {
-  return { theme: settings.theme, accent: settings.accent, layout: settings.layout, splitChats: settings.splitChats }
+  return { theme: settings.theme, accent: settings.accent, layout: settings.layout }
 }
 
 function appearanceChanged(): void {
@@ -1356,11 +1356,6 @@ function setAppearance(theme: Theme, accent: string): void {
 function setLayout(layout: Layout): void {
   if (!LAYOUTS.includes(layout)) return
   settings.layout = layout
-  appearanceChanged()
-}
-
-function setSplitChats(on: boolean): void {
-  settings.splitChats = on === true
   appearanceChanged()
 }
 
@@ -1612,23 +1607,25 @@ function registerIpc(): void {
   )
   handle('talk:reactions', (r, token: string, messageId: number) => r?.session.reactions(token, messageId) ?? [])
 
-  // Groups (docs/groups.md) and categories (docs/categories.md): changes resolve to a
-  // German error text or null.
-  handle('talk:roomSections', (r, query: string, activeToken: string | null, split: boolean) =>
-    r ? r.session.roomSections(query, activeToken, split === true) : [],
+  // Groups (docs/groups.md) and folders (docs/folders.md): changes resolve to a German
+  // error text or null.
+  handle('talk:folders', (r) => (r ? r.session.folders() : []))
+  handle('talk:folderSettings', (r) => (r ? r.session.folderSettings() : []))
+  handle('talk:folderRooms', (r, folder: string, query: string, activeToken: string | null) =>
+    r ? r.session.folderRooms(folder, query, activeToken) : [],
   )
-  handle('talk:toggleSection', (r, id: string) => (r ? r.session.toggleSection(id) : NOT_SIGNED_IN))
+  handle('talk:setFolderEnabled', (r, id: string, on: boolean) => (r ? r.session.setFolderEnabled(id, on === true) : NOT_SIGNED_IN))
+  handle('talk:markFolderRead', (r, id: string) => (r ? r.session.markFolderRead(id) : NOT_SIGNED_IN))
   handle('talk:sortOrder', (r) => r?.session.sortOrder() ?? 'activity')
   handle('talk:setSortOrder', (r, order: string) => (r ? r.session.setSortOrder(order) : NOT_SIGNED_IN))
-  handle('talk:categoriesSupported', (r) => r?.session.categoriesSupported() ?? false)
-  handle('talk:categories', (r) => (r ? r.session.categories() : []))
-  handle('talk:createCategory', (r, name: string, tokens: string[]) =>
-    r ? r.session.createCategory(name, tokens) : { id: null, error: NOT_SIGNED_IN },
+  handle('talk:foldersSupported', (r) => r?.session.foldersSupported() ?? false)
+  handle('talk:createFolder', (r, name: string, tokens: string[]) =>
+    r ? r.session.createFolder(name, tokens) : { id: null, error: NOT_SIGNED_IN },
   )
-  handle('talk:renameCategory', (r, id: string, name: string) => (r ? r.session.renameCategory(id, name) : NOT_SIGNED_IN))
-  handle('talk:deleteCategory', (r, id: string) => (r ? r.session.deleteCategory(id) : NOT_SIGNED_IN))
-  handle('talk:moveCategory', (r, id: string, offset: number) => (r ? r.session.moveCategory(id, offset) : NOT_SIGNED_IN))
-  handle('talk:setCategoryRooms', (r, id: string, tokens: string[]) => (r ? r.session.setCategoryRooms(id, tokens) : NOT_SIGNED_IN))
+  handle('talk:renameFolder', (r, id: string, name: string) => (r ? r.session.renameFolder(id, name) : NOT_SIGNED_IN))
+  handle('talk:deleteFolder', (r, id: string) => (r ? r.session.deleteFolder(id) : NOT_SIGNED_IN))
+  handle('talk:moveFolder', (r, id: string, offset: number) => (r ? r.session.moveFolder(id, offset) : NOT_SIGNED_IN))
+  handle('talk:setFolderRooms', (r, id: string, tokens: string[]) => (r ? r.session.setFolderRooms(id, tokens) : NOT_SIGNED_IN))
   const bytes = (data: Uint8Array | null) => (data ? Buffer.from(data) : null)
   handle('talk:canCreateGroups', (r) => r?.session.canCreateGroups() ?? false)
   handle('talk:searchUsers', (r, query: string, excludeToken: string | null) => need(r).session.searchUsers(query, excludeToken))
@@ -1662,9 +1659,7 @@ function registerIpc(): void {
 
   // Chat menu (docs/settings.md): shown at once, a German error text or null.
   handle('talk:setFavorite', (r, token: string, on: boolean) => (r ? r.session.setFavorite(token, on) : NOT_SIGNED_IN))
-  handle('talk:setRoomCategories', (r, token: string, ids: string[]) =>
-    r ? r.session.setRoomCategories(token, ids) : NOT_SIGNED_IN,
-  )
+  handle('talk:setRoomFolders', (r, token: string, ids: string[]) => (r ? r.session.setRoomFolders(token, ids) : NOT_SIGNED_IN))
   handle('talk:markRoomRead', (r, token: string) => (r ? r.session.markRoomRead(token) : NOT_SIGNED_IN))
 
   // Settings (docs/settings.md): device settings in settings.json.
@@ -1673,7 +1668,6 @@ function registerIpc(): void {
   ipcMain.handle('talk:setLayout', (_e, layout: Layout) => setLayout(layout))
   ipcMain.handle('talk:setupDone', () => settings.setupDone)
   ipcMain.handle('talk:finishSetup', () => finishSetup())
-  ipcMain.handle('talk:setSplitChats', (_e, on: boolean) => setSplitChats(on))
   ipcMain.handle('talk:closeToTray', () => settings.closeToTray)
   ipcMain.handle('talk:setCloseToTray', (_e, on: boolean) => setCloseToTray(!!on))
   ipcMain.handle('talk:openAtLogin', () => {

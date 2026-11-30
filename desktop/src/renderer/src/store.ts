@@ -3,13 +3,13 @@
 
 import { useSyncExternalStore } from 'react'
 import { toast } from './call/store'
-import { onAppearance, splitChats } from './appearance'
 import type {
   AccountInfo,
   AccountRow,
   AroundResult,
   ChatPage,
   ConnectionState,
+  FolderView,
   MentionPick,
   MessageView,
   PendingMessage,
@@ -112,8 +112,16 @@ export interface State {
   composing: boolean
   /** Token whose group settings replace the chat area. */
   groupInfo: string | null
-  /** The chat list in sections (docs/categories.md), for `query` and the open chat. */
+  /** The row of folders above the chat list (docs/folders.md); no row with fewer than two. */
+  folders: FolderView[]
+  /** The chosen folder. Only in memory: „Alle Chats“ after a start and an account switch. */
+  folder: string
+  /** The chats of `folder` in parts, for `query` and the open chat. */
   sections: SectionView[]
+  /** The folder `sections` belong to; null before the first answer of the core. */
+  sectionsOf: string | null
+  /** The own folder the page „Chat-Ordner“ shows for editing. */
+  folderEdit: string | null
   /** Search text of the chat list. */
   query: string
   /** The mark „in {Chat}“: the search is limited to this chat (docs/search.md). */
@@ -128,7 +136,7 @@ export interface State {
   searchFocus: number
   /** The newest request to place the open chat. */
   jump: Jump | null
-  /** „Sortierung“ of the account shown (docs/categories.md); follows `roomsChanged`. */
+  /** „Sortierung“ of the account shown (docs/folders.md); follows `roomsChanged`. */
   sortOrder: SortOrder
   unreadLine: UnreadLine | null
   /** Counts notification clicks on the chat that is open already: it places itself again. */
@@ -137,7 +145,7 @@ export interface State {
   settings: SettingsPage | null
 }
 
-export type SettingsPage = 'general' | 'appearance' | 'media' | 'categories' | 'about'
+export type SettingsPage = 'general' | 'appearance' | 'media' | 'folders' | 'about'
 
 let state: State = {
   session: 'loading',
@@ -152,7 +160,11 @@ let state: State = {
   activeToken: null,
   composing: false,
   groupInfo: null,
+  folders: [],
+  folder: 'all',
   sections: [],
+  sectionsOf: null,
+  folderEdit: null,
   query: '',
   scope: null,
   hits: null,
@@ -174,7 +186,11 @@ const EMPTY = {
   activeToken: null,
   composing: false,
   groupInfo: null,
+  folders: [],
+  folder: 'all',
   sections: [],
+  sectionsOf: null,
+  folderEdit: null,
   query: '',
   scope: null,
   hits: null,
@@ -426,7 +442,7 @@ export function handleEvent(e: TalkEvent): void {
       break
     case 'openRoom':
       // A notification click shows the chat, also from the settings.
-      set({ settings: null })
+      set({ settings: null, folderEdit: null })
       // The chat is open already (docs/notifications.md „War der Chat schon offen“): the
       // view stands as after a new opening, at the unread line or else at the end.
       if (state.activeToken === e.token) {
@@ -481,28 +497,40 @@ function roomsChanged(rooms: RoomView[]): void {
 
 let sectionsSeq = 0
 
-// „Gruppen und Direktchats trennen“ switched (here or from the main process): new sections.
-let splitShown = splitChats()
-onAppearance(() => {
-  if (splitChats() === splitShown) return
-  splitShown = splitChats()
-  void refreshSections()
-})
-
 /**
- * Asks the core for the sections again: on `roomsChanged` and a new search text. Only the
- * newest answer counts. The sort order comes along: another device may have changed it.
+ * Asks the core for the folders and the chats of the chosen one again: on `roomsChanged`,
+ * another folder, search text or open chat. Only the newest answer counts. The sort order
+ * comes along: another device may have changed it.
  */
 export async function refreshSections(): Promise<void> {
   const seq = ++sectionsSeq
   // With the mark „in {Chat}“ the text searches that chat, not the names: the whole list
   // stays behind the hits (Alt+↑/↓).
   const query = state.scope ? '' : state.query
-  const [sections, sortOrder] = await Promise.all([
-    window.talk.roomSections(query, null, splitChats()).catch(() => null),
+  const folder = state.folder
+  const [folders, sections, sortOrder] = await Promise.all([
+    window.talk.folders().catch(() => null),
+    window.talk.folderRooms(folder, query, state.activeToken).catch(() => null),
     window.talk.sortOrder().catch(() => null),
   ])
-  if (sections && seq === sectionsSeq && state.session === 'ready') set({ sections, sortOrder: sortOrder ?? state.sortOrder })
+  if (seq !== sectionsSeq || state.session !== 'ready') return
+  // The chosen folder is gone (deleted, switched off, no agent any more): „Alle Chats“.
+  if (folders && folder !== 'all' && !folders.some((f) => f.id === folder)) {
+    set({ folders, folder: 'all', folderEdit: state.folderEdit === folder ? null : state.folderEdit })
+    return refreshSections()
+  }
+  set({
+    ...(folders && { folders }),
+    ...(sections && { sections, sectionsOf: folder }),
+    sortOrder: sortOrder ?? state.sortOrder,
+  })
+}
+
+/** A click on a folder of the row; the list follows. */
+export function selectFolder(id: string): void {
+  if (id === state.folder) return
+  set({ folder: id })
+  void refreshSections()
 }
 
 /** „Sortierung“: shown at once; on a failure the core takes it back and a toast says why. */
@@ -668,12 +696,6 @@ export function moveHit(delta: number): void {
   if (next) set({ hit: { token: next.token, messageId: next.messageId } })
 }
 
-/** Opens or closes a section; the list follows via `roomsChanged`, an error comes as a toast. */
-export async function toggleSection(id: string): Promise<void> {
-  const error = await window.talk.toggleSection(id).catch(() => 'Keine Verbindung')
-  if (error) toast(error)
-}
-
 /** The rows in the order shown, each chat once (Alt+↑/↓, Enter in the search). */
 export function shownRooms(): RoomView[] {
   const seen = new Set<string>()
@@ -723,10 +745,14 @@ export function openSettings(page: SettingsPage = 'appearance'): void {
   if (state.session === 'ready') set({ settings: state.settings ?? page })
 }
 export function setSettingsPage(page: SettingsPage): void {
-  set({ settings: page })
+  set({ settings: page, folderEdit: null })
 }
 export function closeSettings(): void {
-  set({ settings: null })
+  set({ settings: null, folderEdit: null })
+}
+/** „Ordner bearbeiten“: the page „Chat-Ordner“ with this own folder open; null shows the page. */
+export function editFolder(id: string | null): void {
+  if (state.session === 'ready') set({ settings: 'folders', folderEdit: id })
 }
 
 // --- accounts (docs/accounts.md) -------------------------------------------------------
