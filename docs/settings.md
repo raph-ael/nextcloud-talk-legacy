@@ -29,7 +29,7 @@ Darin liegt „Darstellung“ mit Design und Akzentfarbe. Dazu kommt ein Menü a
    | Darstellung | alle | Pinsel bzw. Palette |
    | Audio und Video | nur Desktop | Mikrofon |
    | Benachrichtigungen | nur Android und iOS | Glocke |
-   | Kategorien | nur Desktop, nur bei `categoriesSupported` | Sprechblase |
+   | Chat-Ordner | alle | Sprechblase |
    | Über Wolkenfunk | alle | Info-Kreis |
 3. **Ganz unten** steht **„Abmelden“** in `danger`. Es meldet das aktive Konto ab und fragt auf allen Plattformen nach; Text und Ablauf stehen in `docs/accounts.md`.
 
@@ -60,10 +60,10 @@ Unter dem Kopf steht der Abschnitt „Konten“ mit den anderen Konten und „Ko
    - „Kompakt“ mit dem Untertitel „Einzeilige Chatliste, Nachrichten untereinander“
 
    Was sich ändert, steht in `docs/compact-view.md`. Die Vorschau oben zeigt die gewählte Ansicht.
-5. **„Chatliste“** (alle) ist ein Abschnitt mit einem Schalter:
-   - **„Gruppen und Direktchats trennen“**, Untertitel „Eigene Abschnitte statt „Chats““, standardmäßig an.
-   - Die Regeln stehen in `docs/categories.md` („Gruppen und Direktchats“).
-   - Darunter die Auswahl **„Sortierung“** mit „Letzte Aktivität“ (Standard) und „Name (A–Z)“. Sie gilt für das aktive Konto und liegt auf dem Server (`docs/categories.md`, „Sortierung“). Schlägt das Speichern fehl, springt die Auswahl zurück, und der Fehlertext kommt als Toast.
+5. **„Chatliste“** (alle) ist ein Abschnitt:
+   - Am Handy steht hier die Zeile **„Chat-Ordner“** mit Chevron; sie öffnet die Seite „Chat-Ordner“ (`docs/folders.md`). Am Desktop steht „Chat-Ordner“ in der Navigation der Einstellungen.
+   - Den Schalter „Gruppen und Direktchats trennen“ gibt es nicht mehr. Dafür gibt es die Ordner „Direktchats“ und „Gruppen“.
+   - Darunter die Auswahl **„Sortierung“** mit „Letzte Aktivität“ (Standard) und „Name (A–Z)“. Sie gilt für das aktive Konto und liegt auf dem Server (`docs/folders.md`, „Sortierung“). Schlägt das Speichern fehl, springt die Auswahl zurück, und der Fehlertext kommt als Toast.
 6. **Jede Änderung gilt sofort** in der ganzen App, auch in offenen Sheets und Dialogen. Einen Knopf „Speichern“ gibt es nicht.
 
 **Was die Akzentfarbe färbt:**
@@ -118,9 +118,9 @@ Hier wählt und testet man Mikrofon, Lautsprecher und Kamera. Dieselbe Wahl steh
   - iOS: `UIApplication.openNotificationSettingsURLString`
 - Darunter ein Hinweis in `muted`: „Für einzelne Chats: Chat in der Liste lange gedrückt halten.“
 
-### „Kategorien“ (Desktop)
+### „Chat-Ordner“
 
-- Die Zeile öffnet die Kategorien-Seite direkt (docs/categories.md). Eine Zwischenseite gibt es nicht.
+- Die Zeile öffnet die Seite „Chat-Ordner“ direkt (docs/folders.md). Eine Zwischenseite gibt es nicht.
 
 ### „Über Wolkenfunk“ (alle)
 
@@ -209,13 +209,13 @@ Unter der Karte stehen in beiden Schritten zwei Punkte (8 groß, Abstand 8): der
 
 Die Einstellungen gelten nur für das Gerät. Sie gehören nicht zum Konto und bleiben beim Abmelden erhalten.
 
-Die Ausnahme ist die „Sortierung“: Sie gehört zum Konto und liegt auf dem Server (`docs/categories.md`, „Sortierung“). Die Plattform speichert dafür nichts selbst und liest den Wert über `sortOrder()` vom Kern.
+Die Ausnahme ist die „Sortierung“: Sie gehört zum Konto und liegt auf dem Server (`docs/folders.md`, „Sortierung“). Die Plattform speichert dafür nichts selbst und liest den Wert über `sortOrder()` vom Kern.
 
 | Plattform | Ort | Schlüssel |
 |---|---|---|
-| Desktop | `settings.json` im Datenordner (Main-Prozess) | `theme`: `system`, `light` oder `dark`; `accent`: Farb-id; `layout`: `bubbles` oder `compact`; `splitChats`: `true`/`false`; `setupDone`: `true`, sobald die Einrichtung erledigt ist |
-| Android | SharedPreferences `ui` | `theme`, `accent`, `split_chats` |
-| iOS | UserDefaults | `appearance.theme`, `appearance.accent`, `chatlist.split` |
+| Desktop | `settings.json` im Datenordner (Main-Prozess) | `theme`: `system`, `light` oder `dark`; `accent`: Farb-id; `layout`: `bubbles` oder `compact`; `setupDone`: `true`, sobald die Einrichtung erledigt ist |
+| Android | SharedPreferences `ui` | `theme`, `accent` |
+| iOS | UserDefaults | `appearance.theme`, `appearance.accent` |
 
 Fehlt der Wert oder ist er unbekannt, gelten `system`, `blau`, `bubbles` bzw. `true`.
 
@@ -223,10 +223,9 @@ Fehlt der Wert oder ist er unbekannt, gelten `system`, `blau`, `bubbles` bzw. `t
 
 **Desktop:**
 - Die IPC-Aufrufe sind:
-  - `appearance()` mit `{theme, accent, layout, splitChats}`
+  - `appearance()` mit `{theme, accent, layout}`
   - `setAppearance(theme, accent)`
   - `setLayout(layout)`
-  - `setSplitChats(on)`
   - `setupDone()` mit `true` oder `false` und `finishSetup()` für die Einrichtung beim ersten Start
   - `ensureMedia(kind)` mit `microphone` oder `camera` für die Systemfreigabe vor einem Test; außerhalb von macOS immer `true`
 - Jede Änderung der Darstellung meldet das Ereignis `appearanceChanged`.
@@ -276,15 +275,16 @@ Es öffnet sich am Desktop per Rechtsklick auf einen Chat in der Liste, mit der 
 |---|---|---|
 | „Als gelesen markieren“ | nur bei `unreadMessages > 0` | `markRoomRead(token)` |
 | „Zu Favoriten hinzufügen“ bzw. „Aus Favoriten entfernen“ | immer | `setFavorite(token, on)` |
-| „Kategorie ›“ | nur bei `categoriesSupported` | siehe unten |
+| „Zu Ordner hinzufügen ›“ | nur bei `foldersSupported` | siehe unten |
+| „Aus Ordner entfernen“ | nur solange ein eigener Ordner gewählt ist und der Chat darin steht | `setRoomFolders(token, tagIds ohne diesen Ordner)` |
 | „Benachrichtigungen ›“ | immer | `setNotificationLevel(token, 1/2/3)` |
 | „Gruppeneinstellungen“ | nur Raumtyp 2 und 3 | öffnet die Gruppeneinstellungen dieses Chats |
 
-**„Kategorie ›“:**
-- Darin stehen alle Kategorien mit `kind == "custom"` aus `categories()` in ihrer Reihenfolge, mit Häkchen, wenn ihre id in `tagIds` des Chats steht.
-- Ein Klick schaltet die Kategorie um: `setRoomCategories(token, neue Liste)`. Das Menü bleibt dabei offen (Ausnahme iOS, siehe unten).
-- Danach kommt ein Trenner und **„Neue Kategorie …“**: Ein Namensfeld wie auf der Seite „Kategorien“ fragt den Namen ab, dann wird die Kategorie mit `createCategory(name, [token])` angelegt.
-- Ohne eigene Kategorien steht dort nur „Neue Kategorie …“.
+**„Zu Ordner hinzufügen ›“** (Titel des Blatts bzw. Untermenüs: „Ordner wählen“):
+- Darin stehen alle Ordner mit `kind == "custom"` aus `folders()` in ihrer Reihenfolge, mit Häkchen, wenn ihre id in `tagIds` des Chats steht.
+- Ein Klick schaltet den Ordner um: `setRoomFolders(token, neue Liste)`. Das Menü bleibt dabei offen (Ausnahme iOS, siehe unten).
+- Danach kommt ein Trenner und **„Ordner erstellen …“**: Ein Namensfeld wie auf der Seite „Chat-Ordner“ fragt den Namen ab, dann wird der Ordner mit `createFolder(name, [token])` angelegt.
+- Ohne eigene Ordner steht dort nur „Ordner erstellen …“.
 
 **„Benachrichtigungen ›“:**
 - Eine Auswahl aus „Alle Nachrichten“ (1), „Nur Erwähnungen“ (2) und „Aus“ (3), markiert nach `notificationLevel`.
@@ -299,12 +299,12 @@ Es öffnet sich am Desktop per Rechtsklick auf einen Chat in der Liste, mit der 
   - So folgt das Menü Design und Akzentfarbe, was ein natives Menü nicht täte.
 - **Android:**
   - Langes Drücken (`combinedClickable`, mit haptischem Feedback) öffnet ein `ModalBottomSheet`. Oben stehen Avatar und Name, darunter die Zeilen.
-  - „Kategorie“ und „Benachrichtigungen“ öffnen jeweils ein zweites Blatt mit Häkchen bzw. Radio.
+  - „Zu Ordner hinzufügen“ und „Benachrichtigungen“ öffnen jeweils ein zweites Blatt mit Häkchen bzw. Radio.
 - **iOS:**
   - `.contextMenu` an der Zeile.
-  - „Kategorie“ ist ein verschachteltes `Menu` mit Toggles, „Benachrichtigungen“ ein `Picker` als Menü.
-  - Anders als am Desktop schließt das Menü nach einem Kategorie-Haken. iOS zeichnet ein offenes Menü nicht neu, der Haken wäre sonst erst beim nächsten Öffnen zu sehen.
-  - „Neue Kategorie …“ öffnet einen Alert mit Textfeld.
+  - „Zu Ordner hinzufügen“ ist ein verschachteltes `Menu` mit Toggles, „Benachrichtigungen“ ein `Picker` als Menü.
+  - Anders als am Desktop schließt das Menü nach einem Ordner-Haken. iOS zeichnet ein offenes Menü nicht neu, der Haken wäre sonst erst beim nächsten Öffnen zu sehen.
+  - „Ordner erstellen …“ öffnet einen Alert mit Textfeld.
 
 ## Stummgeschaltete Chats in der Liste
 
@@ -327,15 +327,15 @@ Desktop (`talk-node`) und mobil (`talk-ffi`) bekommen dieselben Aufrufe:
 | Aufruf | Rückgabe |
 |---|---|
 | `setFavorite(token, on)` | Fehlertext oder `null` |
-| `setRoomCategories(token, ids)` | Fehlertext oder `null`; danach steht der Chat genau in diesen eigenen Kategorien |
+| `setRoomFolders(token, ids)` | Fehlertext oder `null`; danach steht der Chat genau in diesen eigenen Ordnern |
 | `markRoomRead(token)` | Fehlertext oder `null` |
 | `sortOrder()` | `activity` oder `alphabetical` |
 | `setSortOrder(order)` | Fehlertext oder `null`; die Liste folgt über `RoomsChanged` |
 | `setNotificationLevel(token, level)` | vorhanden |
 
 Nur in `talk-ffi`, auf dem Desktop schon vorhanden:
-- `categoriesSupported()`
-- `categories()`
+- `foldersSupported()`
+- `folders()`
 - `createCategory(name, tokens)`, gibt `{id, error}` zurück
 
 ## Barrierefreiheit
@@ -361,7 +361,7 @@ Nur in `talk-ffi`, auf dem Desktop schon vorhanden:
 
 ## Test
 
-- **Der Demo-Server reicht für alles.** Ihn startet `cargo run -p talk-demo` in `core/`, jede Anmeldung geht. Er speichert Favorit, Kategorien eines Chats, Benachrichtigungsstufe und Lesemarke im Speicher.
+- **Der Demo-Server reicht für alles.** Ihn startet `cargo run -p talk-demo` in `core/`, jede Anmeldung geht. Er speichert Favorit, Ordner eines Chats, Benachrichtigungsstufe und Lesemarke im Speicher.
   - „Sommerfest“ steht dort auf „Aus“.
   - „Gartenprojekt“, „Team Website“ (mit Erwähnung) und „Familie“ haben Ungelesenes.
 - **Echte Server:** nur in den Testräumen bzw. dem Bot-1:1, unter `bot-lock.sh`. Echte Chats werden nie als Favorit markiert, stummgeschaltet oder als gelesen markiert.

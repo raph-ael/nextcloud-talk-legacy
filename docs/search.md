@@ -2,7 +2,7 @@
 
 Verbindlich für alle Plattformen. Vorbild für die Bedienung ist Signal. Die Suche läuft auf dem Gerät: Der Kern lädt den Verlauf aller Chats im Hintergrund und durchsucht ihn ohne Server, also auch ohne Netz und mit jedem Tastendruck.
 
-Die Suche nach Chatnamen bleibt, wie sie ist (docs/categories.md „Suche“). Sie steht über den Treffern in den Nachrichten.
+Die Suche nach Chatnamen geht über alle Chats, egal welcher Ordner gewählt ist (docs/folders.md, „Suche“). Sie steht über den Treffern in den Nachrichten.
 
 ## Suchregel
 
@@ -22,8 +22,8 @@ Einstieg ist das vorhandene Suchfeld der Chatliste.
 
 | Punkt | Regel |
 |---|---|
-| Aufbau | Oben die Abschnitte der Chats, deren Name passt (`roomSections(query)`, wie bisher). Darunter die Überschrift „Nachrichten“ mit den Treffern. Gibt es keine passenden Chats, steht „Nachrichten“ ganz oben. |
-| Archiv | Passt der Name eines archivierten Chats, liefert `roomSections` ihn in einem eigenen Abschnitt „Archiviert“ (`kind: "archived"`) am Ende. Der Abschnitt lässt sich nicht einklappen und hat kein Kategorie-Menü. Nachrichten archivierter Chats werden wie alle anderen gefunden. |
+| Aufbau | Oben die Chats, deren Name passt (`folderRooms(folder, query, …)`; die Leiste der Ordner ist ausgeblendet). Darunter die Überschrift „Nachrichten“ mit den Treffern. Gibt es keine passenden Chats, steht „Nachrichten“ ganz oben. |
+| Archiv | Passt der Name eines archivierten Chats, liefert `folderRooms` ihn in einem eigenen Teil „Archiviert“ (`id: "archived"`) am Ende. Nachrichten archivierter Chats werden wie alle anderen gefunden. |
 | Trefferzeile | Avatar und Name des Chats, rechts das Datum wie in der Chatliste. Darunter der Ausschnitt, höchstens zwei Zeilen. Suchwörter sind fett und in der Textfarbe, der Rest in `muted`. |
 | Absender | Mit `showActor` steht der Absender vor dem Ausschnitt: „Du: “ bei eigenen Nachrichten, sonst „{Name}: “. Das gilt für eigene Nachrichten und für Gruppen. |
 | Ausschnitt | `snippet` kommt fertig vom Kern: eine Zeile um den ersten Treffer, mit „…“, wo Text fehlt. Steht der Treffer in den ersten 40 Zeichen, beginnt der Ausschnitt am Anfang der Nachricht. Die Plattform setzt nur die Teile mit `hit` fett. |
@@ -117,7 +117,7 @@ Ein Antippen des Zitats in einer Blase springt zur zitierten Nachricht, nach den
 | `searchMessagesEverywhere(query, token?, limit) → SearchResults` | Dasselbe, um Treffer des Servers ergänzt. Nur nötig, solange `complete` falsch ist. |
 | `messagesAround(token, messageId) → ChatPage` | Fenster um eine Nachricht, aus dem Cache oder vom Server. |
 | `loadNewer(token, afterId) → ChatPage` | Die nächsten 50 Nachrichten nach `afterId` (`ChatPage.newestId`). |
-| `roomSections(query, …)` | Liefert bei einer Suche zusätzlich den Abschnitt `archived`. Der Vergleich ignoriert jetzt auch Akzente. |
+| `folderRooms(folder, query, …)` | Liefert bei einer Suche zusätzlich den Teil `archived`. Der Vergleich ignoriert jetzt auch Akzente. |
 
 `SearchResults`:
 - `hits`: die Treffer, neueste zuerst.
@@ -136,7 +136,7 @@ Ein Antippen des Zitats in einer Blase springt zur zitierten Nachricht, nach den
 
 Gegen `talk-demo`, je in Hell und Dunkel.
 
-1. Chatliste, Suchtext „hofladen“: Der Abschnitt „Archiviert“ zeigt „Hofladen-Archiv“, darunter stehen Nachrichtentreffer.
+1. Chatliste, Suchtext „hofladen“: Unter „Archiviert“ steht „Hofladen-Archiv“, darunter stehen Nachrichtentreffer.
 2. Suchtext „quitten“: ein Treffer im „Hofladen-Archiv“ mit fettem „Quitten“. Die Liste folgt dem Tippen ohne spürbare Pause.
 3. Antippen: Der Chat öffnet an der Nachricht, sie leuchtet auf. Nach unten lädt der Chat nach, bis zum Ende. „Zum Ende springen“ führt direkt dorthin.
 4. Zurück: Die Suche steht noch da, mit Suchtext und Treffern.

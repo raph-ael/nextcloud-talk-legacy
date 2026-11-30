@@ -218,7 +218,7 @@ impl TalkClient {
     /// Room list. `modified_since` enables incremental sync (deletions are not reported,
     /// so do a full fetch periodically). `background` avoids marking the user online.
     pub async fn rooms(&self, modified_since: Option<i64>, background: bool) -> Result<RoomsBatch> {
-        // The status of the other user of a 1:1: who is a KI agent (docs/categories.md „KI-Agenten“).
+        // The status of the other user of a 1:1: who is a KI agent (docs/folders.md „KI-Agenten“).
         let mut rb = self.request(Method::GET, &format!("{SPREED}/v4/room")).query(&[("includeStatus", "true")]);
         if let Some(ts) = modified_since {
             rb = rb.query(&[("modifiedSince", ts)]);
@@ -1105,7 +1105,7 @@ impl TalkClient {
         Ok(())
     }
 
-    // --- categories (conversation tags, docs/categories.md) ---------------------------
+    // --- categories (conversation tags, docs/folders.md) ---------------------------
 
     /// All our categories, including the built-in `favorites` and `other` (the server
     /// creates those on the first call).
@@ -1142,13 +1142,6 @@ impl TalkClient {
         let rb = self
             .request(Method::PUT, &format!("{SPREED}/v4/tags/reorder"))
             .json(&serde_json::json!({ "orderedIds": ordered_ids }));
-        Ok(self.ocs(rb).await?.0)
-    }
-
-    pub async fn set_tag_collapsed(&self, id: &str, collapsed: bool) -> Result<crate::models::ConversationTag> {
-        let rb = self
-            .request(Method::PUT, &format!("{SPREED}/v4/tags/{id}/collapsed"))
-            .json(&serde_json::json!({ "collapsed": collapsed }));
         Ok(self.ocs(rb).await?.0)
     }
 

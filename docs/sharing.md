@@ -40,7 +40,7 @@ Ein Tipp auf „Wolkenfunk“ im Teilen-Menü öffnet die Auswahl. Ein Tipp auf 
 | Punkt | Regel |
 |---|---|
 | Titel | „Senden an“, links ✕ „Abbrechen“. Abbrechen und Zurück schließen, es wird nichts gesendet. |
-| Liste | Die Chats des gewählten Kontos, Favoriten zuerst, dann nach jüngster Aktivität, ohne Abschnitte. Das gilt auch, wenn die Chatliste nach Namen sortiert ist. Je Zeile Avatar und Name. Archivierte Chats stehen nur in den Suchtreffern, dort am Ende. |
+| Liste | Die Chats des gewählten Kontos, Favoriten zuerst, dann nach jüngster Aktivität, ohne Ordner und ohne Titel. Das gilt auch, wenn die Chatliste nach Namen sortiert ist. Je Zeile Avatar und Name. Archivierte Chats stehen nur in den Suchtreffern, dort am Ende. |
 | Nicht dabei | Chats, in die man nicht schreiben darf. |
 | Suche | Suchfeld oben, filtert nach dem Namen wie die Chatliste (`docs/search.md`). Nachrichten-Treffer gibt es hier nicht. Ohne Treffer: „Keine Chats gefunden“. |
 | Mehrere Konten | Ab zwei Konten stehen die Kontozeilen aus `docs/accounts.md` als erste Zeilen der Liste, mit Haken am gewählten Konto. Sie bleiben auch beim Suchen stehen. Vorgewählt ist das aktive Konto. Die Wahl ändert das aktive Konto nicht. |
@@ -121,7 +121,7 @@ Ein Tipp auf „Wolkenfunk“ im Teilen-Menü öffnet die Auswahl.
 | Punkt | Regel |
 |---|---|
 | Titel | „Senden an“, links „Abbrechen“. Abbrechen und Herunterwischen schließen, es wird nichts gesendet. |
-| Liste | Die Chats des gewählten Kontos, Favoriten zuerst, dann nach jüngster Aktivität, ohne Abschnitte. Je Zeile Avatar und Name. Archivierte Chats stehen nur in den Suchtreffern, dort am Ende. |
+| Liste | Die Chats des gewählten Kontos, Favoriten zuerst, dann nach jüngster Aktivität, ohne Ordner und ohne Titel. Je Zeile Avatar und Name. Archivierte Chats stehen nur in den Suchtreffern, dort am Ende. |
 | Nicht dabei | Chats, in die man nicht schreiben darf. |
 | Stand | Die Liste ist so alt wie der letzte Lauf der App. Die Erweiterung holt sie nicht vom Server. |
 | Avatare | Für die 50 zuletzt aktiven Chats je Konto das Bild, für die übrigen die Initialen. |

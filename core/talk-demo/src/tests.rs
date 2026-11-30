@@ -203,74 +203,99 @@ async fn engine_and_login_flow() {
     let garden = rooms.iter().find(|r| r.token == "garten").unwrap();
     assert_eq!(garden.unread_messages, 5);
     assert!(garden.can_react);
-    let titles: Vec<String> = engine.room_sections("", None, false).into_iter().map(|s| s.title).collect();
-    assert_eq!(titles, vec!["Favoriten", "Familie & Freunde", "Arbeit", "Chats"]);
-    // Split (the apps' default): "Gruppen" and "Direktchats" where "Chats" was.
-    let split = engine.room_sections("", None, true);
-    let heads: Vec<&str> = split.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(heads, vec!["Favoriten", "Familie & Freunde", "Arbeit", "Gruppen", "Direktchats"]);
-    for s in &split[3..] {
-        let direct = s.kind == "direct";
-        assert!(s.rooms.iter().all(|r| matches!(r.room_type, 1 | 4 | 5 | 6) == direct), "{}", s.title);
+    // The row of folders above the list (docs/folders.md): "Alle Chats", the folders that
+    // fill themselves, our own in the server's order. Nothing can be collapsed.
+    let names = || engine.folders().into_iter().map(|f| f.name).collect::<Vec<_>>();
+    let folder = |id: &str| engine.folders().into_iter().find(|f| f.id == id).unwrap();
+    let listed = |id: &str| engine.folder_rooms(id, "", None).into_iter().flat_map(|s| s.rooms).collect::<Vec<_>>();
+    assert_eq!(names(), vec!["Alle Chats", "Direktchats", "Gruppen", "Familie & Freunde", "Arbeit"]);
+    let row = engine.folders();
+    assert_eq!(listed("all").len() as u32, row[0].chats);
+    assert!(listed("all").iter().all(|r| !r.is_archived));
+    assert_eq!(row[1].chats + row[2].chats, row[0].chats);
+    assert!(!listed("direct").is_empty() && listed("direct").iter().all(|r| matches!(r.room_type, 1 | 4 | 5 | 6)));
+    assert!(!listed("groups").is_empty() && listed("groups").iter().all(|r| !matches!(r.room_type, 1 | 4 | 5 | 6)));
+    for own in &row[3..] {
+        assert_eq!(own.kind, "custom");
+        assert!(listed(&own.id).iter().all(|r| r.tag_ids.contains(&own.id)), "{}", own.name);
     }
-    let all_chats = engine.room_sections("", None, false).pop().unwrap().total;
-    assert_eq!(split[3].total + split[4].total, all_chats);
-    engine.toggle_section("groups").await.unwrap();
-    let closed = engine.room_sections("", None, true).remove(3);
-    assert!(closed.collapsed, "collapsed only here");
-    assert!(closed.rooms.is_empty(), "collapsed is empty");
-    assert_eq!(closed.total, split[3].total);
-    engine.toggle_section("groups").await.unwrap();
-    assert!(!engine.room_sections("", None, true)[3].collapsed);
-    // The head of a collapsed section says what is new in it (docs/categories.md).
-    let busy = split.iter().position(|s| s.unread > 0).expect("the fixtures have unread chats");
-    engine.toggle_section(&split[busy].id).await.unwrap();
-    let closed = engine.room_sections("", None, true).remove(busy);
-    assert!(closed.collapsed && closed.rooms.is_empty());
-    assert_eq!((closed.unread, closed.unread_mention), (split[busy].unread, split[busy].unread_mention));
-    // "Gartenprojekt" is a group on "Nur Erwähnungen": it counts, in grey.
-    let favorites = &split[0];
-    assert_eq!((favorites.unread, favorites.unread_quiet), (5, true));
-    engine.toggle_section(&split[busy].id).await.unwrap();
+    // Favourites first, under their own title.
+    let all = engine.folder_rooms("all", "", None);
+    assert_eq!(all.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Favoriten", "Chats"]);
+    assert!(all[0].rooms.iter().all(|r| r.is_favorite) && all[1].rooms.iter().all(|r| !r.is_favorite));
+    // The number at a folder: unread messages, without the chats on "Aus"; every folder
+    // has one, "Alle Chats" too.
+    let loud: i64 = engine.rooms().iter().filter(|r| !r.is_archived && r.notification_level != 3).map(|r| r.unread_messages).sum();
+    assert!(loud > 0, "the fixtures have unread chats");
+    assert_eq!(i64::from(row[0].unread), loud);
+    assert!(row[0].unread_mention && !row[0].unread_quiet);
+    // "Ungelesen" is a suggestion: switched on here, and still on after a restart.
+    assert!(!engine.folder_settings().iter().find(|f| f.id == "unread").unwrap().enabled);
+    engine.set_folder_enabled("unread", true).unwrap();
+    engine.set_folder_enabled("groups", false).unwrap();
+    assert_eq!(names(), vec!["Alle Chats", "Ungelesen", "Direktchats", "Familie & Freunde", "Arbeit"]);
+    assert_eq!(folder("unread").chats as usize, engine.rooms().iter().filter(|r| !r.is_archived && r.unread_messages > 0).count());
+    assert!(listed("unread").iter().all(|r| r.unread_messages > 0));
+    // The open chat stays in "Ungelesen" while it is being read.
+    let read = listed("all").into_iter().find(|r| r.unread_messages == 0).unwrap().token;
+    assert!(engine.folder_rooms("unread", "", Some(&read)).iter().any(|s| s.rooms.iter().any(|r| r.token == read)));
+    let again = Engine::new(TalkClient::new(engine_account.clone(), Platform::Cli).unwrap(), sink.clone(), Some(dir.clone()));
+    let kept: Vec<(String, bool)> = again.folder_settings().into_iter().filter(|f| f.kind != "all" && f.kind != "custom").map(|f| (f.id, f.enabled)).collect();
+    assert_eq!(kept, [("unread".into(), true), ("direct".into(), true), ("groups".into(), false), ("agents".into(), true)]);
+    drop(again);
+    assert!(engine.set_folder_enabled("3", false).is_err(), "only the folders that fill themselves");
+    engine.set_folder_enabled("unread", false).unwrap();
+    engine.set_folder_enabled("groups", true).unwrap();
+    assert_eq!(engine.folders(), row);
+    // Own folders change places among themselves; the ends stay where they are.
+    engine.move_folder(&row[4].id, -1).await.unwrap();
+    assert_eq!(names()[3..], ["Arbeit", "Familie & Freunde"]);
+    engine.move_folder(&row[4].id, -1).await.unwrap();
+    assert_eq!(names()[3..], ["Arbeit", "Familie & Freunde"]);
+    engine.move_folder(&row[4].id, 1).await.unwrap();
+    assert_eq!(engine.folders(), row);
+    assert!(engine.move_folder("direct", 1).await.is_err());
 
-    // "Sortierung": saved on the server, every section by name.
+    // "Sortierung": saved on the server, every part by name.
     assert_eq!(engine.sort_order(), "activity");
     engine.set_sort_order("alphabetical").await.unwrap();
     assert_eq!(engine.sort_order(), "alphabetical");
-    for s in engine.room_sections("", None, true) {
-        let names: Vec<String> = s.rooms.iter().map(|r| r.name.to_lowercase()).collect();
-        let mut sorted = names.clone();
-        sorted.sort();
-        assert_eq!(names, sorted, "{}", s.title);
+    for id in ["all", "groups", row[3].id.as_str()] {
+        for s in engine.folder_rooms(id, "", None) {
+            let names: Vec<String> = s.rooms.iter().map(|r| r.name.to_lowercase()).collect();
+            let mut sorted = names.clone();
+            sorted.sort();
+            assert_eq!(names, sorted, "{id} {}", s.title);
+        }
     }
     let caps = TalkClient::new(engine_account.clone(), Platform::Cli).unwrap().capabilities().await.unwrap();
     assert_eq!(caps.pointer("/capabilities/spreed/config/conversations/sort-order").and_then(|v| v.as_str()), Some("alphabetical"));
     assert!(engine.set_sort_order("von-hand").await.is_err());
     engine.set_sort_order("activity").await.unwrap();
-    assert_eq!(engine.room_sections("", None, true)[3].rooms.len(), split[3].rooms.len());
+    assert_eq!(listed("groups").len() as u32, row[2].chats);
 
-    // "KI-Agenten": who wears the status emoji 🤖 has their chat in a section of its own,
-    // below the favourites. The chat list says so with its next full fetch.
-    let person = split.last().unwrap().rooms.iter().find(|r| r.room_type == 1).unwrap().token.clone();
+    // "KI-Agenten": who wears the status emoji 🤖 has their chat in a folder of its own.
+    // The chat list says so with its next full fetch.
+    let person = listed("direct").into_iter().find(|r| r.room_type == 1).unwrap().token;
     let mark = |on: &'static str| {
         let (url, person) = (format!("{server}/demo/agent"), person.clone());
         async move { assert!(reqwest::Client::new().post(url).form(&[("user", person.as_str()), ("on", on)]).send().await.unwrap().status().is_success()) }
     };
     mark("1").await;
     engine.refresh_rooms(true).await.unwrap();
-    let with = engine.room_sections("", None, true);
-    let heads: Vec<&str> = with.iter().map(|s| s.title.as_str()).collect();
-    // It was the only chat under "Direktchats": that section is gone with it.
-    assert_eq!(split.last().unwrap().total, 1);
-    assert_eq!(heads, vec!["Favoriten", "KI-Agenten", "Familie & Freunde", "Arbeit", "Gruppen"]);
-    assert_eq!(with[1].rooms.iter().map(|r| r.token.as_str()).collect::<Vec<_>>(), [person.as_str()]);
-    assert!(with[1].rooms[0].is_agent && with[1].kind == "agents");
-    engine.toggle_section("agents").await.unwrap();
-    assert!(engine.room_sections("", None, true)[1].collapsed);
-    engine.toggle_section("agents").await.unwrap();
+    assert_eq!(names(), vec!["Alle Chats", "Direktchats", "Gruppen", "KI-Agenten", "Familie & Freunde", "Arbeit"]);
+    assert_eq!(listed("agents").iter().map(|r| r.token.as_str()).collect::<Vec<_>>(), [person.as_str()]);
+    assert!(listed("agents")[0].is_agent && folder("agents").kind == "agents");
+    // An agent is not under "Direktchats", but still under "Alle Chats".
+    assert!(listed("direct").iter().all(|r| r.token != person));
+    assert_eq!(folder("direct").chats, row[1].chats - 1);
+    assert_eq!(folder("all").chats, row[0].chats);
+    engine.set_folder_enabled("agents", false).unwrap();
+    assert!(engine.folders().iter().all(|f| f.id != "agents"));
+    engine.set_folder_enabled("agents", true).unwrap();
     mark("0").await;
     engine.refresh_rooms(true).await.unwrap();
-    assert_eq!(engine.room_sections("", None, true).len(), split.len());
+    assert_eq!(engine.folders(), row);
 
     // Chat menu (docs/settings.md): the default level is resolved, actions show at once.
     let room = |token: &str| engine.rooms().into_iter().find(|r| r.token == token).unwrap();
@@ -283,15 +308,29 @@ async fn engine_and_login_flow() {
     engine.set_favorite("lena", false).await.unwrap();
     assert!(!room("lena").is_favorite);
     assert!(engine.set_favorite("gibt-es-nicht", true).await.is_err());
-    engine.set_room_categories("lesekreis", &["3".into(), "4".into()]).await.unwrap();
+    // "Zu Ordner hinzufügen" and "Aus Ordner entfernen": a chat can be in several folders.
+    engine.set_room_folders("lesekreis", &["3".into(), "4".into()]).await.unwrap();
     assert_eq!(room("lesekreis").tag_ids, vec!["3", "4"]);
-    let sections = engine.room_sections("", None, false);
-    assert!(sections.iter().filter(|s| s.rooms.iter().any(|r| r.token == "lesekreis")).count() == 2);
-    engine.set_room_categories("lesekreis", &[]).await.unwrap();
+    assert!(["3", "4"].iter().all(|id| listed(id).iter().any(|r| r.token == "lesekreis")));
+    engine.set_room_folders("lesekreis", &["4".into()]).await.unwrap();
+    assert!(listed("3").iter().all(|r| r.token != "lesekreis"));
+    engine.set_room_folders("lesekreis", &[]).await.unwrap();
     assert!(room("lesekreis").tag_ids.is_empty());
-    engine.mark_room_read("website").await.unwrap();
+    // "Ordner erstellen", "Alle als gelesen markieren", "Ordner löschen".
+    assert!(room("website").unread_messages > 0);
+    let made = engine.create_folder(" Test ", &["website".into(), "lesekreis".into()]).await.unwrap();
+    assert_eq!(names().last().map(String::as_str), Some("Test"));
+    assert_eq!((folder(&made).chats, i64::from(folder(&made).unread)), (2, room("website").unread_messages + room("lesekreis").unread_messages));
+    engine.rename_folder(&made, "Test 2").await.unwrap();
+    assert_eq!(folder(&made).name, "Test 2");
+    engine.mark_folder_read(&made).await.unwrap();
     assert_eq!(room("website").unread_messages, 0);
     assert!(!room("website").unread_mention);
+    assert_eq!((folder(&made).unread, folder(&made).unread_mention), (0, false));
+    engine.delete_folder(&made).await.unwrap();
+    assert_eq!(engine.folders().len(), row.len());
+    assert!(!room("website").tag_ids.contains(&made), "the chats stay, without the folder");
+    assert!(engine.create_folder("  ", &[]).await.is_err());
 
     let page = engine.open_chat("familie").await.unwrap();
     assert!(page.messages.iter().any(|m| m.kind == "system"));
@@ -1681,9 +1720,10 @@ async fn the_whole_history_is_searchable() {
     assert!(total(&picture.name, Some("garten")) >= 1);
     engine.close_chat("garten");
     // A chat's name finds the archived chat too, in its own section.
-    let sections = engine.room_sections("hofladen", None, false);
-    assert_eq!(sections.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["archived"]);
-    assert!(engine.room_sections("", None, false).iter().all(|s| s.rooms.iter().all(|r| r.token != "hofladen")));
+    // ... whatever folder is chosen.
+    let sections = engine.folder_rooms("direct", "hofladen", None);
+    assert_eq!(sections.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["archived"]);
+    assert!(engine.folder_rooms("all", "", None).iter().all(|s| s.rooms.iter().all(|r| r.token != "hofladen")));
 
     // Opening the chat at the hit: a window from the server (the chat was never open),
     // 36 messages before it, the message, 50 after it.

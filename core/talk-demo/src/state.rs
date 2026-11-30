@@ -223,7 +223,7 @@ pub struct State {
     pub tags: Vec<Tag>,
     /// The user setting `conversations_sort_order`: `activity` or `alphabetical`.
     pub sort_order: String,
-    /// People whose status emoji is 🤖: KI agents (docs/categories.md „KI-Agenten“).
+    /// People whose status emoji is 🤖: KI agents (docs/folders.md „KI-Agenten“).
     pub agents: std::collections::HashSet<String>,
     pub login_flows: HashMap<String, LoginFlow>,
     pub next_msg: i64,
@@ -490,7 +490,7 @@ impl State {
             return Err(format!("\"me\" ({}) fehlt in people.json", st.me));
         }
 
-        // Built-in categories plus the fixture ones (docs/categories.md).
+        // Built-in categories plus the fixture ones (docs/folders.md).
         st.tags.push(Tag { id: "1".into(), name: String::new(), kind: "favorites".into(), sort_order: 0, collapsed: false });
         for (i, c) in convs.categories.iter().enumerate() {
             st.tags.push(Tag {

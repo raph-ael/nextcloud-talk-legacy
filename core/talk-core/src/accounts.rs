@@ -75,19 +75,23 @@ pub struct BadgeView {
     pub messages: u32,
 }
 
-/// „Alle Nachrichten“ counts, „Nur Erwähnungen“ only with a mention, „Aus“ and archived
-/// conversations never.
+/// Whether a conversation has something new that counts for the badge: „Alle Nachrichten“
+/// counts, „Nur Erwähnungen“ only with a mention, „Aus“ and archived conversations never.
+pub(crate) fn counts(r: &RoomView) -> bool {
+    !r.is_archived
+        && r.unread_messages > 0
+        && match r.notification_level {
+            3 => false,
+            2 => r.unread_mention,
+            _ => true,
+        }
+}
+
+/// What the conversations that count ([`counts`]) add up to.
 pub fn badge(rooms: &[RoomView]) -> BadgeView {
     let mut b = BadgeView::default();
     for r in rooms {
-        let counts = !r.is_archived
-            && r.unread_messages > 0
-            && match r.notification_level {
-                3 => false,
-                2 => r.unread_mention,
-                _ => true,
-            };
-        if counts {
+        if counts(r) {
             b.chats += 1;
             b.messages += u32::try_from(r.unread_messages).unwrap_or(u32::MAX).min(u32::MAX - b.messages);
         }

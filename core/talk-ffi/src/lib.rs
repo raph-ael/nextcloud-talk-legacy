@@ -323,7 +323,7 @@ pub struct RoomView {
     pub last_common_read_message: i64,
     pub last_message: Option<MessagePreview>,
     pub is_favorite: bool,
-    /// A 1:1 with a KI agent (docs/categories.md „KI-Agenten“).
+    /// A 1:1 with a KI agent (docs/folders.md „KI-Agenten“).
     pub is_agent: bool,
     pub is_archived: bool,
     pub read_only: bool,
@@ -348,7 +348,7 @@ pub struct RoomView {
     pub can_delete: bool,
     /// Group link on (room type 3).
     pub is_public: bool,
-    /// Our categories it is in (docs/categories.md); the list uses `room_sections`.
+    /// Our own folders it is in (docs/folders.md); the list uses `folder_rooms`.
     pub tag_ids: Vec<String>,
 }
 
@@ -456,76 +456,77 @@ impl From<core::UserView> for UserView {
     }
 }
 
-/// One section of the chat list (docs/categories.md).
+/// One part of the list of a folder (docs/folders.md).
 #[derive(uniffi::Record)]
 pub struct SectionView {
-    /// For `toggle_section`; row keys are section id + token (a chat may be in several).
+    /// `favorites`, `chats`, or in a search `archived`. Row keys are part id + token.
     pub id: String,
-    /// `favorites`, `custom`, `other`, `groups` or `direct`; in a search also `archived`.
-    pub kind: String,
-    /// Empty when it is the only section: then no header.
+    /// "Favoriten", "Chats" or "Archiviert". Empty when it is the only part: then no
+    /// title. A title is plain text; nothing can be collapsed.
     pub title: String,
-    pub collapsed: bool,
-    /// Rows to show: none when collapsed.
     pub rooms: Vec<RoomView>,
-    /// All chats in the section, hidden ones included.
-    pub total: u32,
-    /// For the head while collapsed: unread messages of all its chats; muted ones ("Aus")
-    /// do not count.
-    pub unread: u32,
-    /// Show `unread` in grey like the number of a quiet chat: nothing in it counts for the
-    /// app badge.
-    pub unread_quiet: bool,
-    /// For the head while collapsed: an unread mention in one of its chats.
-    pub unread_mention: bool,
-    /// For the head while collapsed: a running call in one of its chats.
-    pub has_call: bool,
 }
 
 impl From<core::SectionView> for SectionView {
     fn from(s: core::SectionView) -> Self {
+        Self { id: s.id, title: s.title, rooms: s.rooms.into_iter().map(Into::into).collect() }
+    }
+}
+
+/// One folder: a chip of the row above the chat list, or a line of the page
+/// "Chat-Ordner" (docs/folders.md).
+#[derive(uniffi::Record)]
+pub struct FolderView {
+    /// For `folder_rooms`: `all`, `unread`, `direct`, `groups`, `agents`, or the id of an
+    /// own folder.
+    pub id: String,
+    /// `all`, `unread`, `direct`, `groups`, `agents` or `custom`. Only `custom` can be
+    /// renamed, deleted, moved and filled; the four in between can be switched off.
+    pub kind: String,
+    pub name: String,
+    /// Below the name of a folder that fills itself on the page "Chat-Ordner".
+    pub hint: String,
+    /// In the row. False only in `folder_settings()`: a suggestion.
+    pub enabled: bool,
+    /// Chats in it (not archived).
+    pub chats: u32,
+    /// Unread messages of its chats; muted ones ("Aus") do not count.
+    pub unread: u32,
+    /// Show `unread` in grey like the number of a quiet chat: nothing in it counts for the
+    /// app badge.
+    pub unread_quiet: bool,
+    /// An unread mention in one of its chats.
+    pub unread_mention: bool,
+    /// A running call in one of its chats.
+    pub has_call: bool,
+}
+
+impl From<core::FolderView> for FolderView {
+    fn from(f: core::FolderView) -> Self {
         Self {
-            id: s.id,
-            kind: s.kind,
-            title: s.title,
-            collapsed: s.collapsed,
-            rooms: s.rooms.into_iter().map(Into::into).collect(),
-            total: s.total,
-            unread: s.unread,
-            unread_quiet: s.unread_quiet,
-            unread_mention: s.unread_mention,
-            has_call: s.has_call,
+            id: f.id,
+            kind: f.kind,
+            name: f.name,
+            hint: f.hint,
+            enabled: f.enabled,
+            chats: f.chats,
+            unread: f.unread,
+            unread_quiet: f.unread_quiet,
+            unread_mention: f.unread_mention,
+            has_call: f.has_call,
         }
     }
 }
 
-/// A category for the chat menu "Kategorie" (docs/settings.md, docs/categories.md).
+/// `create_folder`: the new `id`, or a German `error` text.
 #[derive(uniffi::Record)]
-pub struct CategoryView {
-    pub id: String,
-    /// `favorites`, `custom` or `other`; the chat menu lists only `custom` ones.
-    pub kind: String,
-    pub name: String,
-    /// Chats in it (not archived).
-    pub room_count: u32,
-    pub collapsed: bool,
-}
-
-impl From<core::CategoryView> for CategoryView {
-    fn from(c: core::CategoryView) -> Self {
-        Self { id: c.id, kind: c.kind, name: c.name, room_count: c.room_count, collapsed: c.collapsed }
-    }
-}
-
-/// `create_category`: the new `id`, or a German `error` text.
-#[derive(uniffi::Record)]
-pub struct CreateCategoryResult {
+pub struct CreateFolderResult {
     pub id: Option<String>,
     pub error: Option<String>,
 }
 
-fn cat_err(r: core::Result<()>, op: core::CategoryOp) -> Option<String> {
-    r.err().map(|e| core::category_error_text(op, &e))
+fn folder_err(r: core::Result<()>, op: core::FolderOp) -> Option<String> {
+    r.err().map(|e| core::folder_error_text(op, &e))
 }
 
 /// Result of opening or creating a conversation: its `token`, or a German `error` text.
@@ -1333,28 +1334,38 @@ impl TalkSession {
             .collect())
     }
 
-    // --- categories (docs/categories.md) ---------------------------------------------
+    // --- folders (docs/folders.md); changes return a German error text or `None` -----
 
-    /// The chat list in sections ("Favoriten", categories, "Chats"). Call again on
-    /// `RoomsChanged`, when the search text or `split` changes. `split` is the device
-    /// setting "Gruppen und Direktchats trennen": "Gruppen" and "Direktchats" instead of
-    /// "Chats" (ids and kinds `groups`, `direct`). `active_token` is no longer used.
-    #[uniffi::method(default(split = false))]
-    pub fn room_sections(&self, query: String, active_token: Option<String>, split: bool) -> Vec<SectionView> {
-        self.engine.room_sections(&query, active_token.as_deref(), split).into_iter().map(Into::into).collect()
+    /// The row above the chat list: "Alle Chats", the folders that fill themselves and
+    /// are switched on, own folders. Call again on `RoomsChanged`. With only one folder,
+    /// show no row.
+    pub fn folders(&self) -> Vec<FolderView> {
+        self.engine.folders().into_iter().map(Into::into).collect()
     }
 
-    /// Opens or closes a section (saved on the server). German error text or `None`;
-    /// the list updates via `RoomsChanged` either way.
-    pub async fn toggle_section(&self, id: String) -> Option<String> {
-        self.engine
-            .toggle_section(&id)
-            .await
-            .err()
-            .map(|e| core::category_error_text(core::CategoryOp::Collapse, &e))
+    /// Every folder for the page "Chat-Ordner": also the suggestions (`enabled` false).
+    pub fn folder_settings(&self) -> Vec<FolderView> {
+        self.engine.folder_settings().into_iter().map(Into::into).collect()
     }
 
-    /// "Sortierung" (docs/categories.md): `activity` or `alphabetical`, for every section.
+    /// The chats of one folder, favourites first. Call again on `RoomsChanged`, when the
+    /// folder, the search text or the open chat changes. A search ignores the folder.
+    /// `active_token` is the open chat: "Ungelesen" keeps it while it is being read.
+    pub fn folder_rooms(&self, folder: String, query: String, active_token: Option<String>) -> Vec<SectionView> {
+        self.engine.folder_rooms(&folder, &query, active_token.as_deref()).into_iter().map(Into::into).collect()
+    }
+
+    /// Puts a folder that fills itself into the row or takes it out (this device only).
+    pub fn set_folder_enabled(&self, id: String, on: bool) -> Option<String> {
+        folder_err(self.engine.set_folder_enabled(&id, on), core::FolderOp::Assign)
+    }
+
+    /// "Alle als gelesen markieren" from the menu of a folder.
+    pub async fn mark_folder_read(&self, id: String) -> Option<String> {
+        folder_err(self.engine.mark_folder_read(&id).await, core::FolderOp::MarkRead)
+    }
+
+    /// "Sortierung" (docs/folders.md): `activity` or `alphabetical`, for every folder.
     pub fn sort_order(&self) -> String {
         self.engine.sort_order()
     }
@@ -1362,45 +1373,57 @@ impl TalkSession {
     /// Chooses the sort order (saved on the server where it knows the setting). German
     /// error text or `None`; the list updates via `RoomsChanged` either way.
     pub async fn set_sort_order(&self, order: String) -> Option<String> {
-        cat_err(self.engine.set_sort_order(&order).await, core::CategoryOp::Sort)
+        folder_err(self.engine.set_sort_order(&order).await, core::FolderOp::Sort)
     }
 
-    /// The server keeps categories: offer "Kategorie" in the chat menu.
-    pub fn categories_supported(&self) -> bool {
-        self.engine.categories_supported()
+    /// The server keeps own folders: offer "Ordner erstellen" and "Zu Ordner hinzufügen".
+    pub fn folders_supported(&self) -> bool {
+        self.engine.folders_supported()
     }
 
-    /// All categories in order, built-in "Favoriten" and "Chats" included.
-    pub fn categories(&self) -> Vec<CategoryView> {
-        self.engine.categories().into_iter().map(Into::into).collect()
-    }
-
-    /// "Neue Kategorie …" from the chat menu: created with these chats in it.
-    pub async fn create_category(&self, name: String, tokens: Vec<String>) -> CreateCategoryResult {
-        match self.engine.create_category(&name, &tokens).await {
-            Ok(id) => CreateCategoryResult { id: Some(id), error: None },
-            Err(e) => CreateCategoryResult {
-                id: None,
-                error: Some(core::category_error_text(core::CategoryOp::Create, &e)),
-            },
+    /// "Ordner erstellen": created with these chats in it.
+    pub async fn create_folder(&self, name: String, tokens: Vec<String>) -> CreateFolderResult {
+        match self.engine.create_folder(&name, &tokens).await {
+            Ok(id) => CreateFolderResult { id: Some(id), error: None },
+            Err(e) => CreateFolderResult { id: None, error: Some(core::folder_error_text(core::FolderOp::Create, &e)) },
         }
+    }
+
+    pub async fn rename_folder(&self, id: String, name: String) -> Option<String> {
+        folder_err(self.engine.rename_folder(&id, &name).await, core::FolderOp::Rename)
+    }
+
+    /// The chats stay.
+    pub async fn delete_folder(&self, id: String) -> Option<String> {
+        folder_err(self.engine.delete_folder(&id).await, core::FolderOp::Delete)
+    }
+
+    /// One place towards the start (`-1`) or the end (`1`) among the own folders.
+    pub async fn move_folder(&self, id: String, offset: i32) -> Option<String> {
+        folder_err(self.engine.move_folder(&id, offset).await, core::FolderOp::Move)
+    }
+
+    /// Exactly these chats are in the own folder afterwards.
+    pub async fn set_folder_rooms(&self, id: String, tokens: Vec<String>) -> Option<String> {
+        folder_err(self.engine.set_folder_rooms(&id, &tokens).await, core::FolderOp::Assign)
     }
 
     // --- chat menu (docs/settings.md); changes return a German error text or `None` ---
 
-    /// The chat is in exactly these own categories afterwards.
-    pub async fn set_room_categories(&self, token: String, ids: Vec<String>) -> Option<String> {
-        cat_err(self.engine.set_room_categories(&token, &ids).await, core::CategoryOp::Assign)
+    /// The chat is in exactly these own folders afterwards ("Zu Ordner hinzufügen",
+    /// "Aus Ordner entfernen").
+    pub async fn set_room_folders(&self, token: String, ids: Vec<String>) -> Option<String> {
+        folder_err(self.engine.set_room_folders(&token, &ids).await, core::FolderOp::Assign)
     }
 
     /// Shows at once (`RoomsChanged`); taken back on failure.
     pub async fn set_favorite(&self, token: String, on: bool) -> Option<String> {
-        cat_err(self.engine.set_favorite(&token, on).await, core::CategoryOp::Favorite)
+        folder_err(self.engine.set_favorite(&token, on).await, core::FolderOp::Favorite)
     }
 
     /// "Als gelesen markieren": read marker on the newest message.
     pub async fn mark_room_read(&self, token: String) -> Option<String> {
-        cat_err(self.engine.mark_room_read(&token).await, core::CategoryOp::MarkRead)
+        folder_err(self.engine.mark_room_read(&token).await, core::FolderOp::MarkRead)
     }
 
     // --- groups (docs/groups.md); changes return a German error text or `None` -------

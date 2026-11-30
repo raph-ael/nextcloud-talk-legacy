@@ -101,7 +101,7 @@ pub struct Room {
     pub can_leave_conversation: bool,
     #[serde(default)]
     pub can_delete_conversation: bool,
-    /// Our own categories this conversation is in (`conversation-tags`, docs/categories.md).
+    /// Our own categories this conversation is in (`conversation-tags`, docs/folders.md).
     #[serde(default, deserialize_with = "id_list")]
     pub tag_ids: Vec<String>,
     /// Status of the other user in 1:1 conversations (only with `includeStatus=true`).
@@ -402,7 +402,7 @@ pub struct Participant {
     pub participant_type: u8,
 }
 
-/// One of our categories (`GET /tags`, docs/categories.md). The server keeps one each of
+/// One of our categories (`GET /tags`, docs/folders.md). The server keeps one each of
 /// type `favorites` and `other` ("Chats") besides our own (`custom`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

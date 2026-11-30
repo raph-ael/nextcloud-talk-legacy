@@ -18,13 +18,13 @@
 
 pub mod accounts;
 pub mod call;
-pub mod categories;
 pub(crate) mod cache;
 pub mod client;
 pub mod connection;
 pub mod contact;
 pub mod engine;
 pub mod error;
+pub mod folders;
 pub mod groups;
 pub mod login;
 pub mod mentions;
@@ -53,7 +53,7 @@ pub use engine::{
     ChatPage, Engine, Event, EventSink, MessageOp, MessageView, ReactionView, ReplyPreview, RoomView, message_error_text,
     reaction_error_text,
 };
-pub use categories::{CategoryOp, CategoryView, SectionView, category_error_text};
+pub use folders::{FolderOp, FolderView, SectionView, folder_error_text};
 pub use error::{Error, Result};
 pub use groups::{GroupOp, MemberView, UserView, group_error_text, square_photo};
 pub use mentions::{EditDraft, MentionCandidate, MentionPick, MentionView, wire_text};

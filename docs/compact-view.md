@@ -18,7 +18,7 @@ Eine zweite Ansicht für Linux, Windows und macOS. Sie zeigt eine einzeilige Cha
 | Ungelesen | Name halbfett in `text`. Gelesene Chats in normaler Schrift und `muted`. |
 | Rechts | in dieser Reihenfolge: Anrufpunkt, „@“-Schild, Zähler, alle wie bisher. Die durchgestrichene Glocke steht wie bisher hinter dem Namen. |
 | Aktiv, Überfahren | wie bisher (`--fill-pressed`, `--fill`) |
-| Unverändert | Abschnittsköpfe, Chat-Menü und Tastatur. Treffer in Nachrichten (`HitRow`) behalten die zweite Zeile mit dem Auszug. |
+| Unverändert | Die Leiste der Ordner (docs/folders.md), die Titel in der Liste, Chat-Menü und Tastatur. Treffer in Nachrichten (`HitRow`) behalten die zweite Zeile mit dem Auszug. |
 | Barrierefreiheit | Das Label der Zeile nennt weiter die letzte Nachricht und die Uhrzeit, auch wenn sie nicht zu sehen sind. |
 
 ## Chat

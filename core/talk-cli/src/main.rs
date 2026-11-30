@@ -16,8 +16,8 @@ mod callbot;
 #[cfg(feature = "call-bot")]
 mod chromebot;
 use talk_core::{
-    Account, CategoryOp, ChatMessage, Engine, Event, EventSink, GroupOp, LoginFlow, Platform, TalkClient,
-    category_error_text, group_error_text, new_reference_id,
+    Account, ChatMessage, Engine, Event, EventSink, FolderOp, GroupOp, LoginFlow, Platform, TalkClient,
+    folder_error_text, group_error_text, new_reference_id,
 };
 
 #[derive(Parser)]
@@ -37,23 +37,24 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
-enum CategoryCmd {
-    /// All categories in order (with "Favoriten" and "Chats")
-    List,
-    /// Create a category with these chats; prints its id
+enum FolderCmd {
+    /// The chats of one folder like the apps show them (id from `folders`); a search
+    /// text looks in all chats
+    Rooms { id: String, query: Option<String> },
+    /// Create an own folder with these chats; prints its id
     Create { name: String, tokens: Vec<String> },
     Rename { id: String, name: String },
     Delete { id: String },
-    /// Move one place up (-1) or down (1)
+    /// Move one place towards the start (-1) or the end (1) among the own folders
     Move {
         id: String,
         #[arg(allow_hyphen_values = true)]
         offset: i32,
     },
-    /// Open or close a section (id from `sections`)
-    Collapse { id: String },
-    /// Exactly these chats are in the category afterwards
+    /// Exactly these chats are in the own folder afterwards
     Set { id: String, tokens: Vec<String> },
+    /// "Alle als gelesen markieren"
+    Read { id: String },
 }
 
 #[derive(Subcommand)]
@@ -157,22 +158,21 @@ enum Cmd {
         #[command(subcommand)]
         op: GroupCmd,
     },
-    /// The chat list in sections like the apps (docs/categories.md)
-    Sections {
-        query: Option<String>,
-        /// "Gruppen" and "Direktchats" instead of "Chats" (the apps' default)
+    /// The row of folders above the chat list like the apps (docs/folders.md)
+    Folders {
+        /// Also the suggestions that are switched off (page "Chat-Ordner")
         #[arg(long)]
-        split: bool,
+        all: bool,
     },
-    /// Show or set how the chats of every section are ordered (docs/categories.md)
+    /// Show or set how the chats of every folder are ordered (docs/folders.md)
     Sort {
         /// `activity` or `alphabetical`; without it the current order is printed
         order: Option<String>,
     },
-    /// Categories in the chat list (docs/categories.md)
-    Category {
+    /// Chat folders (docs/folders.md)
+    Folder {
         #[command(subcommand)]
-        op: CategoryCmd,
+        op: FolderCmd,
     },
     /// Upload a file to the Talk attachment folder and share it into a conversation
     SendFile {
@@ -553,8 +553,8 @@ async fn main() -> Result<()> {
     if let Cmd::Group { op } = &cli.cmd {
         return group_cmd(client, op).await;
     }
-    if let Cmd::Sections { .. } | Cmd::Sort { .. } | Cmd::Category { .. } = &cli.cmd {
-        return category_cmd(client, &cli.cmd).await;
+    if let Cmd::Folders { .. } | Cmd::Sort { .. } | Cmd::Folder { .. } = &cli.cmd {
+        return folder_cmd(client, &cli.cmd).await;
     }
     if let Cmd::PushTest { proxy, token, keep } = &cli.cmd {
         // Push registration needs an app password (token login), like the apps have.
@@ -598,7 +598,7 @@ async fn main() -> Result<()> {
         | Cmd::Fetch { .. }
         | Cmd::Recordings { .. } | Cmd::React { .. } | Cmd::Reactions { .. } | Cmd::Users { .. } | Cmd::Mentions { .. } | Cmd::Group { .. }
         | Cmd::Edit { .. } | Cmd::DeleteMessage { .. } | Cmd::Changes { .. }
-        | Cmd::Sections { .. } | Cmd::Sort { .. } | Cmd::Category { .. } => {
+        | Cmd::Folders { .. } | Cmd::Sort { .. } | Cmd::Folder { .. } => {
             unreachable!()
         }
         Cmd::Rooms { json } => {
@@ -783,50 +783,47 @@ struct PrintSink {
     last: Mutex<HashMap<String, String>>,
 }
 
-async fn category_cmd(client: TalkClient, cmd: &Cmd) -> Result<()> {
+async fn folder_cmd(client: TalkClient, cmd: &Cmd) -> Result<()> {
     let engine = Engine::new(client, Arc::new(talk_core_null_sink()), None);
     engine.start().await?;
-    let fail = |op: CategoryOp| move |e: talk_core::Error| anyhow::anyhow!("{} ({e})", category_error_text(op, &e));
+    let fail = |op: FolderOp| move |e: talk_core::Error| anyhow::anyhow!("{} ({e})", folder_error_text(op, &e));
     let result: Result<()> = async {
         match cmd {
             Cmd::Sort { order } => {
                 if let Some(order) = order {
-                    engine.set_sort_order(order).await.map_err(fail(CategoryOp::Sort))?;
+                    engine.set_sort_order(order).await.map_err(fail(FolderOp::Sort))?;
                 }
                 println!("{}", engine.sort_order());
             }
-            Cmd::Sections { query, split } => {
-                for s in engine.room_sections(query.as_deref().unwrap_or(""), None, *split) {
-                    let title = if s.title.is_empty() { "(ohne Kopf)" } else { &s.title };
-                    let arrow = if s.collapsed { ">" } else { "v" };
-                    let head = format!("{} neu{}{}{}", s.unread, if s.unread_quiet && s.unread > 0 { " (grau)" } else { "" }, if s.unread_mention { ", @" } else { "" }, if s.has_call { ", Anruf" } else { "" });
-                    println!("{arrow} {title} [{} {}] {}/{} sichtbar, {head}", s.kind, s.id, s.rooms.len(), s.total);
-                    for r in &s.rooms {
-                        let unread = if r.unread_messages > 0 { format!(" ({} neu)", r.unread_messages) } else { String::new() };
-                        println!("    {:<12} {}{unread}", r.token, r.name);
-                    }
+            Cmd::Folders { all } => {
+                if !engine.folders_supported() {
+                    eprintln!("Server ohne conversation-tags: keine eigenen Ordner");
+                }
+                for f in if *all { engine.folder_settings() } else { engine.folders() } {
+                    let head = format!("{} neu{}{}{}", f.unread, if f.unread_quiet && f.unread > 0 { " (grau)" } else { "" }, if f.unread_mention { ", @" } else { "" }, if f.has_call { ", Anruf" } else { "" });
+                    let off = if f.enabled { "" } else { " · Vorschlag" };
+                    println!("{:<8} {:<8} {} · {} Chats · {head}{off}", f.id, f.kind, f.name, f.chats);
                 }
             }
-            Cmd::Category { op } => match op {
-                CategoryCmd::List => {
-                    if !engine.categories_supported() {
-                        eprintln!("Server ohne conversation-tags");
+            Cmd::Folder { op } => match op {
+                FolderCmd::Rooms { id, query } => {
+                    for s in engine.folder_rooms(id, query.as_deref().unwrap_or(""), None) {
+                        let title = if s.title.is_empty() { "(ohne Titel)" } else { &s.title };
+                        println!("{title} [{}] {}", s.id, s.rooms.len());
+                        for r in &s.rooms {
+                            let unread = if r.unread_messages > 0 { format!(" ({} neu)", r.unread_messages) } else { String::new() };
+                            println!("    {:<12} {}{unread}", r.token, r.name);
+                        }
                     }
-                    for c in engine.categories() {
-                        let state = if c.collapsed { "eingeklappt" } else { "offen" };
-                        println!("{:<8} {:<10} {} · {} Chats · {state}", c.id, c.kind, c.name, c.room_count);
-                    }
                 }
-                CategoryCmd::Create { name, tokens } => {
-                    println!("{}", engine.create_category(name, tokens).await.map_err(fail(CategoryOp::Create))?);
+                FolderCmd::Create { name, tokens } => {
+                    println!("{}", engine.create_folder(name, tokens).await.map_err(fail(FolderOp::Create))?);
                 }
-                CategoryCmd::Rename { id, name } => engine.rename_category(id, name).await.map_err(fail(CategoryOp::Rename))?,
-                CategoryCmd::Delete { id } => engine.delete_category(id).await.map_err(fail(CategoryOp::Delete))?,
-                CategoryCmd::Move { id, offset } => engine.move_category(id, *offset).await.map_err(fail(CategoryOp::Move))?,
-                CategoryCmd::Collapse { id } => engine.toggle_section(id).await.map_err(fail(CategoryOp::Collapse))?,
-                CategoryCmd::Set { id, tokens } => {
-                    engine.set_category_rooms(id, tokens).await.map_err(fail(CategoryOp::Assign))?
-                }
+                FolderCmd::Rename { id, name } => engine.rename_folder(id, name).await.map_err(fail(FolderOp::Rename))?,
+                FolderCmd::Delete { id } => engine.delete_folder(id).await.map_err(fail(FolderOp::Delete))?,
+                FolderCmd::Move { id, offset } => engine.move_folder(id, *offset).await.map_err(fail(FolderOp::Move))?,
+                FolderCmd::Set { id, tokens } => engine.set_folder_rooms(id, tokens).await.map_err(fail(FolderOp::Assign))?,
+                FolderCmd::Read { id } => engine.mark_folder_read(id).await.map_err(fail(FolderOp::MarkRead))?,
             },
             _ => unreachable!(),
         }

@@ -206,7 +206,7 @@ pub struct RoomView {
     pub last_message: Option<MessagePreview>,
     pub is_favorite: bool,
     /// A 1:1 with a KI agent: the other account wears the status emoji 🤖
-    /// (docs/categories.md „KI-Agenten“).
+    /// (docs/folders.md „KI-Agenten“).
     pub is_agent: bool,
     pub is_archived: bool,
     pub read_only: bool,
@@ -232,7 +232,7 @@ pub struct RoomView {
     pub can_delete: bool,
     /// Group link on: anyone with `group_link` can join (room type 3).
     pub is_public: bool,
-    /// Our own categories it is in (docs/categories.md); use `room_sections` for the list.
+    /// Our own folders it is in (docs/folders.md); use `folder_rooms` for the list.
     pub tag_ids: Vec<String>,
 }
 
@@ -389,8 +389,8 @@ pub struct Engine {
     message_lock: tokio::sync::Mutex<()>,
     /// The server lets this user create conversations (`config.conversations.can-create`).
     pub(crate) can_create: AtomicBool,
-    /// Categories from the server and the locally kept collapsed state (docs/categories.md).
-    pub(crate) categories: Mutex<crate::categories::Categories>,
+    /// Own folders from the server and what is kept only here (docs/folders.md).
+    pub(crate) folders: Mutex<crate::folders::Folders>,
     pub(crate) outbox: Outbox,
     pub(crate) cache: Cache,
     /// The words of the whole history, for the search (docs/search.md).
@@ -458,7 +458,7 @@ impl Engine {
             ),
             message_lock: tokio::sync::Mutex::new(()),
             can_create: AtomicBool::new(cache.meta("can_create").is_none_or(|v| v == "true")),
-            categories: Mutex::new(crate::categories::Categories::load(&cache)),
+            folders: Mutex::new(crate::folders::Folders::load(&cache)),
             outbox: Outbox::open(data_dir.as_deref()),
             voice: Arc::new(VoiceStore::open(data_dir.as_deref())),
             search: Index::open(data_dir.as_deref()),
@@ -589,7 +589,7 @@ impl Engine {
         let Some(features) = caps.pointer("/capabilities/spreed/features").and_then(|f| f.as_array()) else {
             return;
         };
-        self.set_categories_supported(features.iter().any(|f| f == "conversation-tags"));
+        self.set_folders_supported(features.iter().any(|f| f == "conversation-tags"));
         let bit = if features.iter().any(|f| f == "react-permission") {
             PERMISSION_REACT
         } else {
@@ -860,7 +860,7 @@ impl Engine {
             self.state.lock().unwrap().modified_before
         };
         let batch = if full {
-            // Categories change rarely: with every full refresh (docs/categories.md).
+            // Folders change rarely: with every full refresh (docs/folders.md).
             // ... and so does the user's status ("do not disturb").
             let (batch, tags, _) = tokio::join!(self.client.rooms(since, true), self.client.tags(), self.refresh_status());
             self.apply_tags(tags);

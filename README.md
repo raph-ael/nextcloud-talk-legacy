@@ -221,7 +221,7 @@ website/       wolkenfunk.org
   [Benachrichtigungen](docs/notifications.md) ·
   [Verbindungsanzeige](docs/connection.md) ·
   [Mehrere Konten](docs/accounts.md) ·
-  [Kategorien](docs/categories.md) ·
+  [Chat-Ordner](docs/folders.md) ·
   [Gruppen](docs/groups.md) ·
   [Einstellungen](docs/settings.md)
 

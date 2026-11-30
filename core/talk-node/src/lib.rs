@@ -36,8 +36,8 @@ fn group_err(r: core::Result<()>, op: core::GroupOp) -> Option<String> {
     r.err().map(|e| core::group_error_text(op, &e))
 }
 
-fn cat_err(r: core::Result<()>, op: core::CategoryOp) -> Option<String> {
-    r.err().map(|e| core::category_error_text(op, &e))
+fn folder_err(r: core::Result<()>, op: core::FolderOp) -> Option<String> {
+    r.err().map(|e| core::folder_error_text(op, &e))
 }
 
 /// `MentionPick[]` from the renderer (`null`: none).
@@ -437,22 +437,42 @@ impl TalkSession {
             .map(|e| core::message_error_text(core::MessageOp::Delete, &e))
     }
 
-    // --- categories (docs/categories.md); changes resolve to a German error or `null` --
+    // --- folders (docs/folders.md); changes resolve to a German error or `null` -------
 
-    /// `SectionView[]`: the chat list in sections. Again on `roomsChanged`, a new search
-    /// text or a changed `split` ("Gruppen und Direktchats trennen"). `active_token` is no
-    /// longer used.
+    /// `FolderView[]`: the row above the chat list. Again on `roomsChanged`. With only
+    /// one folder, show no row.
     #[napi(ts_return_type = "any")]
-    pub fn room_sections(&self, query: String, active_token: Option<String>, split: Option<bool>) -> Result<Value> {
-        json(&self.engine.room_sections(&query, active_token.as_deref(), split.unwrap_or(false)))
+    pub fn folders(&self) -> Result<Value> {
+        json(&self.engine.folders())
     }
 
+    /// `FolderView[]` for the page "Chat-Ordner": also the suggestions (`enabled` false).
+    #[napi(ts_return_type = "any")]
+    pub fn folder_settings(&self) -> Result<Value> {
+        json(&self.engine.folder_settings())
+    }
+
+    /// `SectionView[]`: the chats of one folder, favourites first. Again on
+    /// `roomsChanged`, a new folder, search text or open chat. A search ignores the
+    /// folder. `active_token` is the open chat: "Ungelesen" keeps it.
+    #[napi(ts_return_type = "any")]
+    pub fn folder_rooms(&self, folder: String, query: String, active_token: Option<String>) -> Result<Value> {
+        json(&self.engine.folder_rooms(&folder, &query, active_token.as_deref()))
+    }
+
+    /// Puts a folder that fills itself into the row or takes it out (this device only).
     #[napi]
-    pub async fn toggle_section(&self, id: String) -> Option<String> {
-        cat_err(self.engine.toggle_section(&id).await, core::CategoryOp::Collapse)
+    pub fn set_folder_enabled(&self, id: String, on: bool) -> Option<String> {
+        folder_err(self.engine.set_folder_enabled(&id, on), core::FolderOp::Assign)
     }
 
-    /// "Sortierung" (docs/categories.md): `activity` or `alphabetical`, for every section.
+    /// "Alle als gelesen markieren" from the menu of a folder.
+    #[napi]
+    pub async fn mark_folder_read(&self, id: String) -> Option<String> {
+        folder_err(self.engine.mark_folder_read(&id).await, core::FolderOp::MarkRead)
+    }
+
+    /// "Sortierung" (docs/folders.md): `activity` or `alphabetical`, for every folder.
     #[napi]
     pub fn sort_order(&self) -> String {
         self.engine.sort_order()
@@ -461,70 +481,64 @@ impl TalkSession {
     /// Saved on the server where it knows the setting; the list follows via `roomsChanged`.
     #[napi]
     pub async fn set_sort_order(&self, order: String) -> Option<String> {
-        cat_err(self.engine.set_sort_order(&order).await, core::CategoryOp::Sort)
+        folder_err(self.engine.set_sort_order(&order).await, core::FolderOp::Sort)
     }
 
-    /// Whether the server keeps categories (show "Kategorien verwalten").
+    /// Whether the server keeps own folders (show "Ordner erstellen").
     #[napi]
-    pub fn categories_supported(&self) -> bool {
-        self.engine.categories_supported()
-    }
-
-    /// `CategoryView[]` in order, built-in "Favoriten" and "Chats" included.
-    #[napi(ts_return_type = "any")]
-    pub fn categories(&self) -> Result<Value> {
-        json(&self.engine.categories())
+    pub fn folders_supported(&self) -> bool {
+        self.engine.folders_supported()
     }
 
     /// `{id, error}`.
     #[napi(ts_return_type = "Promise<any>")]
-    pub async fn create_category(&self, name: String, tokens: Vec<String>) -> Result<Value> {
-        Ok(match self.engine.create_category(&name, &tokens).await {
+    pub async fn create_folder(&self, name: String, tokens: Vec<String>) -> Result<Value> {
+        Ok(match self.engine.create_folder(&name, &tokens).await {
             Ok(id) => serde_json::json!({ "id": id, "error": null }),
-            Err(e) => serde_json::json!({ "id": null, "error": core::category_error_text(core::CategoryOp::Create, &e) }),
+            Err(e) => serde_json::json!({ "id": null, "error": core::folder_error_text(core::FolderOp::Create, &e) }),
         })
     }
 
     #[napi]
-    pub async fn rename_category(&self, id: String, name: String) -> Option<String> {
-        cat_err(self.engine.rename_category(&id, &name).await, core::CategoryOp::Rename)
+    pub async fn rename_folder(&self, id: String, name: String) -> Option<String> {
+        folder_err(self.engine.rename_folder(&id, &name).await, core::FolderOp::Rename)
     }
 
     #[napi]
-    pub async fn delete_category(&self, id: String) -> Option<String> {
-        cat_err(self.engine.delete_category(&id).await, core::CategoryOp::Delete)
+    pub async fn delete_folder(&self, id: String) -> Option<String> {
+        folder_err(self.engine.delete_folder(&id).await, core::FolderOp::Delete)
     }
 
-    /// `offset`: -1 up, 1 down.
+    /// `offset`: -1 towards the start, 1 towards the end, among the own folders.
     #[napi]
-    pub async fn move_category(&self, id: String, offset: i32) -> Option<String> {
-        cat_err(self.engine.move_category(&id, offset).await, core::CategoryOp::Move)
+    pub async fn move_folder(&self, id: String, offset: i32) -> Option<String> {
+        folder_err(self.engine.move_folder(&id, offset).await, core::FolderOp::Move)
     }
 
-    /// Exactly these chats are in the category afterwards.
+    /// Exactly these chats are in the own folder afterwards.
     #[napi]
-    pub async fn set_category_rooms(&self, id: String, tokens: Vec<String>) -> Option<String> {
-        cat_err(self.engine.set_category_rooms(&id, &tokens).await, core::CategoryOp::Assign)
+    pub async fn set_folder_rooms(&self, id: String, tokens: Vec<String>) -> Option<String> {
+        folder_err(self.engine.set_folder_rooms(&id, &tokens).await, core::FolderOp::Assign)
     }
 
     // --- chat menu (docs/settings.md); changes resolve to a German error text or `null` --
 
-    /// The chat is in exactly these own categories afterwards.
+    /// The chat is in exactly these own folders afterwards.
     #[napi]
-    pub async fn set_room_categories(&self, token: String, ids: Vec<String>) -> Option<String> {
-        cat_err(self.engine.set_room_categories(&token, &ids).await, core::CategoryOp::Assign)
+    pub async fn set_room_folders(&self, token: String, ids: Vec<String>) -> Option<String> {
+        folder_err(self.engine.set_room_folders(&token, &ids).await, core::FolderOp::Assign)
     }
 
     /// Shows at once (`roomsChanged`); taken back on failure.
     #[napi]
     pub async fn set_favorite(&self, token: String, on: bool) -> Option<String> {
-        cat_err(self.engine.set_favorite(&token, on).await, core::CategoryOp::Favorite)
+        folder_err(self.engine.set_favorite(&token, on).await, core::FolderOp::Favorite)
     }
 
     /// "Als gelesen markieren": read marker on the newest message.
     #[napi]
     pub async fn mark_room_read(&self, token: String) -> Option<String> {
-        cat_err(self.engine.mark_room_read(&token).await, core::CategoryOp::MarkRead)
+        folder_err(self.engine.mark_room_read(&token).await, core::FolderOp::MarkRead)
     }
 
     // --- groups (docs/groups.md); changes resolve to a German error text or `null` ----
