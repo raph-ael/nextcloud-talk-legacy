@@ -132,7 +132,7 @@ Alle geben `null` oder einen deutschen Fehlertext zurück; den zeigt ihr als Toa
 | Tipp | Wählt den Ordner. Die Liste springt nach oben. |
 | Tipp auf den gewählten | Die Liste springt nach oben, sonst nichts. |
 | Wischen | Kein Wischen zwischen Ordnern. |
-| Gemerkt wird nichts | Nach dem App-Start und nach einem Kontowechsel ist „Alle Chats“ gewählt. Die Wahl steht nur im Arbeitsspeicher. |
+| Gemerkt wird nichts | Nach dem App-Start und nach einem Kontowechsel ist „Alle Chats“ gewählt. Die Wahl steht nur im Arbeitsspeicher. Android hält sie im gesicherten Zustand der Ansicht: Sie übersteht Drehen, Design-Wechsel und einen vom System im Hintergrund beendeten Prozess, nicht aber das Beenden der App. |
 | Gewählter Ordner verschwindet | „Alle Chats“ wählen (gelöscht, ausgeschaltet, kein Agent mehr). |
 
 **Zeichen am Ordner**, in dieser Reihenfolge und nur bei Bedarf. Es sind die Teile der Chat-Zeile, ohne neue Farben oder Größen:
@@ -162,7 +162,7 @@ Langer Druck auf den Ordner, am Desktop Rechtsklick:
 
 ### Chat-Menü (docs/settings.md)
 
-- **„Zu Ordner hinzufügen“** (bisher „Kategorie“), nur bei `folders_supported()`. Es öffnet das Blatt „Ordner wählen“: die eigenen Ordner mit Haken, unten „Ordner erstellen …“. Ein Tipp setzt oder nimmt den Haken (`set_room_folders`). Es ist das vorhandene Blatt mit neuen Texten.
+- **„Zu Ordner hinzufügen“** (bisher „Kategorie“), nur bei `folders_supported()`. Es öffnet das Blatt „Ordner wählen“: die eigenen Ordner mit Haken, unten „Ordner erstellen …“. Ein Tipp setzt oder nimmt den Haken (`set_room_folders`). Es ist das vorhandene Blatt mit neuen Texten. Am Desktop und am iPhone ist es wie bisher ein Untermenü; „Ordner wählen“ ist dort nur der Name für Bildschirmleser.
 - **„Aus Ordner entfernen“**, nur solange ein eigener Ordner gewählt ist und der Chat darin steht: `set_room_folders` mit den `tagIds` ohne diesen Ordner.
 
 ### Seite „Chat-Ordner“ in den Einstellungen
@@ -292,4 +292,4 @@ Im Wortlaut der Apps gibt es „Kategorie“ nicht mehr, es heißt überall „O
 8. Suche: Leiste weg, Treffer aus allen Chats, „Archiviert“ am Ende.
 9. „Alle als gelesen markieren“ im Test-Ordner.
 10. „Ungelesen“: Der offene Chat bleibt in der Liste, bis ein anderer geöffnet wird.
-11. Sortierung „Name (A–Z)“, kompakte Ansicht, Label des Bildschirmlesers.
+11. Sortierung „Name (A–Z)“, kompakte Ansicht (die gibt es nur am Desktop), Label des Bildschirmlesers.
