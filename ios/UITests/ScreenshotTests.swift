@@ -39,6 +39,17 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.collectionViews["messages"].firstMatch.waitForExistence(timeout: 10))
     }
 
+    /// A fresh install asks for notifications over the list; decline so no banner shows up later.
+    private func dismissNotificationPrompt() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        guard springboard.alerts.firstMatch.waitForExistence(timeout: 10) else { return }
+        for label in ["Nicht erlauben", "Don’t Allow", "Don't Allow"] {
+            let button = springboard.alerts.firstMatch.buttons[label]
+            if button.exists { button.tap(); break }
+        }
+        XCTAssertTrue(springboard.alerts.firstMatch.waitForNonExistence(timeout: 5), "notification prompt still open")
+    }
+
     private func back() {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["new-message"].waitForExistence(timeout: 10))
@@ -48,6 +59,7 @@ final class ScreenshotTests: XCTestCase {
         // chats: the list with the row of folders, avatars loaded.
         XCTAssertTrue(app.buttons["folder:Familie & Freunde"].waitForExistence(timeout: 30), "no folders")
         XCTAssertTrue(app.buttons["folder:Arbeit"].exists)
+        dismissNotificationPrompt()
         sleep(4)
         shot("chats")
 
