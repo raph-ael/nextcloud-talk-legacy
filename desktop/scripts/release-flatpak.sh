@@ -69,7 +69,10 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
 fi
 [ -d "$WORK/repo" ] || { echo "no build in $WORK/repo" >&2; exit 1; }
 REF="app/$ID/$ARCH/$BRANCH"
-BUILT=$(LC_ALL=C flatpak repo "$WORK/repo" --commits="$REF" | awk -F'Wolkenfunk ' '/Subject:/ { print $2; exit }')
+# The debug symbols come as an extension of their own; it follows every version.
+DEBUG_REF="runtime/$ID.Debug/$ARCH/$BRANCH"
+# The subject of the commit is "Wolkenfunk X.Y.Z" (--subject above).
+BUILT=$(LC_ALL=C flatpak repo "$WORK/repo" --commits="$REF" | awk '/^ +Wolkenfunk [0-9]/ { print $2; exit }')
 [ "$BUILT" = "$VERSION" ] || { echo "the build in $WORK/repo is ${BUILT:-unknown}, not $VERSION" >&2; exit 1; }
 
 # --- Stage -----------------------------------------------------------------------------------
@@ -83,15 +86,17 @@ if [ -f "$DIR/wolkenfunk-$VERSION.flatpakref" ] && [ "${REPLACE_PUBLISHED:-0}" !
   echo "$VERSION is published already (REPLACE_PUBLISHED=1 to publish it again)" >&2; exit 1
 fi
 
-# Our commit into the published repository, signed (the first time the repository is the build's
-# own); then the summary, signed, with deltas, and only the last $KEEP versions.
+# Our commits into the published repository, signed (the first time the repository is the build's
+# own: build-commit-from needs one that exists); then the summary, signed, with deltas, and only
+# the last $KEEP versions.
 if [ -d "$DIR/repo/objects" ]; then
   flatpak build-commit-from --src-repo="$WORK/repo" --gpg-sign="$KEY" --gpg-homedir="$GPGHOME" \
-    --subject="Wolkenfunk $VERSION" --no-update-summary "$DIR/repo" "$REF"
+    --subject="Wolkenfunk $VERSION" --no-update-summary "$DIR/repo" "$REF" "$DEBUG_REF"
 else
   rm -rf "$DIR/repo"
   cp -a "$WORK/repo" "$DIR/repo"
   flatpak build-sign --gpg-sign="$KEY" --gpg-homedir="$GPGHOME" "$DIR/repo" "$ID" "$BRANCH"
+  flatpak build-sign --runtime --gpg-sign="$KEY" --gpg-homedir="$GPGHOME" "$DIR/repo" "$ID.Debug" "$BRANCH"
 fi
 flatpak build-update-repo --title="Wolkenfunk" --comment="Chats und Anrufe mit deiner eigenen Nextcloud" \
   --homepage="https://wolkenfunk.org/" --default-branch="$BRANCH" \
