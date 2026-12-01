@@ -42,13 +42,15 @@ export function Settings() {
     ref.current?.querySelector<HTMLElement>('.settings-nav-row[aria-current="page"]')?.focus()
   }, [])
 
-  // Esc goes back to the chats; „Chat-Ordner“ handles Esc itself (a folder and „Chats auswählen“ are steps).
+  // Esc goes back to the chats. „Chat-Ordner“ handles Esc in its own pane (a folder and
+  // „Chats auswählen“ are steps); from the navigation column it goes back as everywhere.
   useEffect(() => {
-    if (page === 'folders') return
     function onKey(e: KeyboardEvent) {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const active = document.activeElement
-      if (active && active !== document.body && !ref.current?.contains(active)) return
+      if (page === 'folders') {
+        if (!active || !ref.current?.querySelector('.settings-nav')?.contains(active)) return
+      } else if (active && active !== document.body && !ref.current?.contains(active)) return
       e.preventDefault()
       closeSettings()
     }

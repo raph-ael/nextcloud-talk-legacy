@@ -493,7 +493,7 @@ function FolderBar({
           >
             {/* The name in both weights: the tab keeps its width when it is chosen. */}
             <span className="folder-name" data-name={f.name}>
-              {f.name}
+              <span>{f.name}</span>
             </span>
             {(f.hasCall || f.unreadMention || f.unread > 0) && (
               <span className="folder-indicators" aria-hidden>

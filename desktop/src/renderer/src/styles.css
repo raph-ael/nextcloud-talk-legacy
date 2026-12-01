@@ -703,8 +703,10 @@ body.resizing {
   max-width: 24ch;
   font-weight: 500;
 }
-.folder-name,
+/* The ellipsis needs a box of its own: a grid cuts its text off without one. */
+.folder-name > span,
 .folder-name::after {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }

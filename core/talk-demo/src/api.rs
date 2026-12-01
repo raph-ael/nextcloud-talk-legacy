@@ -1039,7 +1039,7 @@ pub async fn create_tag(AxState(app): S, p: Params) -> Response {
 pub async fn rename_tag(AxState(app): S, Path(id): Path<String>, p: Params) -> Response {
     let mut st = app.st.lock().unwrap();
     let name = p.str("name").unwrap_or_default().trim().to_string();
-    if name.is_empty() {
+    if name.is_empty() || name.chars().count() > 250 || st.tags.iter().any(|t| t.id != id && t.name == name) {
         return bad_request("name");
     }
     let Some(t) = st.tags.iter_mut().find(|t| t.id == id) else { return not_found() };
