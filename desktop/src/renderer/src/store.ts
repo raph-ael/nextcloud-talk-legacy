@@ -3,6 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { toast } from './call/store'
+import { isCompact, onLayoutChange } from './appearance'
 import type {
   AccountInfo,
   AccountRow,
@@ -116,9 +117,12 @@ export interface State {
   folders: FolderView[]
   /** The chosen folder. Only in memory: „Alle Chats“ after a start and an account switch. */
   folder: string
-  /** The chats of `folder` in parts, for `query` and the open chat. */
+  /**
+   * The chats of `folder` in parts, for `query` and the open chat; in the compact view the
+   * folders as sections (docs/folders.md „Kompakte Ansicht am Desktop“).
+   */
   sections: SectionView[]
-  /** The folder `sections` belong to; null before the first answer of the core. */
+  /** The folder `sections` belong to, `COMPACT_LIST` in the compact view; null before the first answer of the core. */
   sectionsOf: string | null
   /** The own folder the page „Chat-Ordner“ shows for editing. */
   folderEdit: string | null
@@ -498,19 +502,29 @@ function roomsChanged(rooms: RoomView[]): void {
 let sectionsSeq = 0
 
 /**
+ * `sectionsOf` in the compact view. It never changes there, so the list keeps its place
+ * when a section opens or closes. No folder has this id (the server hands out numbers).
+ */
+export const COMPACT_LIST = 'compact'
+
+/**
  * Asks the core for the folders and the chats of the chosen one again: on `roomsChanged`,
  * another folder, search text or open chat. Only the newest answer counts. The sort order
- * comes along: another device may have changed it.
+ * comes along: another device may have changed it. The compact view has no row of folders:
+ * there the core hands over all folders as sections of one list.
  */
 export async function refreshSections(): Promise<void> {
   const seq = ++sectionsSeq
   // With the mark „in {Chat}“ the text searches that chat, not the names: the whole list
   // stays behind the hits (Alt+↑/↓).
   const query = state.scope ? '' : state.query
-  const folder = state.folder
+  const compact = isCompact()
+  const folder = compact ? 'all' : state.folder
   const [folders, sections, sortOrder] = await Promise.all([
     window.talk.folders().catch(() => null),
-    window.talk.folderRooms(folder, query, state.activeToken).catch(() => null),
+    (compact ? window.talk.roomSections(query, state.activeToken) : window.talk.folderRooms(folder, query, state.activeToken)).catch(
+      () => null,
+    ),
     window.talk.sortOrder().catch(() => null),
   ])
   if (seq !== sectionsSeq || state.session !== 'ready') return
@@ -521,7 +535,7 @@ export async function refreshSections(): Promise<void> {
   }
   set({
     ...(folders && { folders }),
-    ...(sections && { sections, sectionsOf: folder }),
+    ...(sections && { sections, sectionsOf: compact ? COMPACT_LIST : folder }),
     sortOrder: sortOrder ?? state.sortOrder,
   })
 }
@@ -532,6 +546,17 @@ export function selectFolder(id: string): void {
   set({ folder: id })
   void refreshSections()
 }
+
+/** Opens or closes a section of the compact view; the list follows with `roomsChanged`. */
+export function toggleSection(id: string): void {
+  void window.talk.toggleSection(id).catch(() => {})
+}
+
+// Another view: the list loads again, and the row of folders starts at „Alle Chats“.
+onLayoutChange(() => {
+  set({ folder: 'all' })
+  if (state.session === 'ready') void refreshSections()
+})
 
 /** „Sortierung“: shown at once; on a failure the core takes it back and a toast says why. */
 export async function setSortOrder(order: SortOrder): Promise<void> {

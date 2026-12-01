@@ -4442,6 +4442,45 @@ a.settings-row:focus-visible {
   margin: 0 0 0 8px;
 }
 
+/* Sections instead of the row of folders (docs/folders.md „Kompakte Ansicht am Desktop“):
+   the head is a button, the title and behind it a muted arrow that points down while the
+   section is open. No counter: a collapsed section keeps its unread chats. */
+[data-layout='compact'] .list-section.section-head {
+  padding: 0;
+}
+[data-layout='compact'] .section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 10px 8px 14px;
+  border-radius: 6px;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+[data-layout='compact'] .section-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+[data-layout='compact'] .section-toggle .chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 150ms ease;
+}
+[data-layout='compact'] .section-toggle:hover .chevron {
+  color: var(--text);
+}
+[data-layout='compact'] .section-toggle .chevron.open {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-layout='compact'] .section-toggle .chevron {
+    transition: none;
+  }
+}
+
 /* The chat: rows across the full width, hover behind the whole row. */
 [data-layout='compact'] .msg {
   position: relative;

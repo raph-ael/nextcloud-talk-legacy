@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { withAttachment, type FolderView, type RoomView, type SearchHit } from '@shared/core'
+import { withAttachment, type FolderView, type RoomView, type SearchHit, type SectionView } from '@shared/core'
 import {
   clearSearch,
   editFolder,
@@ -18,6 +18,7 @@ import {
   setScope,
   shownConnection,
   shownRooms,
+  toggleSection,
   useStore,
 } from '../store'
 import { listTime } from '../format'
@@ -63,7 +64,10 @@ export function Sidebar() {
   const account = useStore((s) => s.account)
   const composing = useStore((s) => s.composing)
   const [canManage, setCanManage] = useState(false)
-  const [chatMenu, setChatMenu] = useState<{ token: string; x: number; y: number } | null>(null)
+  // Compact view (docs/folders.md „Kompakte Ansicht am Desktop“): no row of folders, the
+  // folders are sections of the list.
+  const compact = useAppearance().layout === 'compact'
+  const [chatMenu, setChatMenu] = useState<{ token: string; section: string; x: number; y: number } | null>(null)
   const [folderMenu, setFolderMenu] = useState<{ folder: FolderView; x: number; y: number; unread: boolean } | null>(null)
   const now = useNow(30_000)
 
@@ -79,7 +83,7 @@ export function Sidebar() {
     }
   }, [account, chatMenu])
 
-  const onRoomMenu = useCallback((token: string, x: number, y: number) => setChatMenu({ token, x, y }), [])
+  const onRoomMenu = useCallback((token: string, section: string, x: number, y: number) => setChatMenu({ token, section, x, y }), [])
   const closeFolderMenu = useCallback(() => setFolderMenu(null), [])
 
   // A click on a folder, also on the chosen one: the list starts at its top (docs/folders.md).
@@ -141,7 +145,7 @@ export function Sidebar() {
   const browsing = !scope && query.trim() === ''
   const chosenFolder = folders.find((f) => f.id === folder)
   // „Alle Chats“ without any chat is the empty chat list (docs/connection.md), not an empty folder.
-  const emptyFolder = browsing && sectionsOf === folder && empty && !(folder === 'all' && noRooms)
+  const emptyFolder = !compact && browsing && sectionsOf === folder && empty && !(folder === 'all' && noRooms)
   const noHits = !searching || (current && hits.length === 0)
   const stillLoading = searching && !scope && !!results && results.chatsDone < results.chatsTotal
 
@@ -234,7 +238,7 @@ export function Sidebar() {
         </div>
       </div>
       <RecordingBanners />
-      {browsing && folders.length > 1 && <FolderBar folders={folders} chosen={folder} onChoose={onFolder} onMenu={onFolderMenu} />}
+      {!compact && browsing && folders.length > 1 && <FolderBar folders={folders} chosen={folder} onChoose={onFolder} onMenu={onFolderMenu} />}
       <nav
         ref={listRef}
         id="chat-list"
@@ -251,11 +255,18 @@ export function Sidebar() {
         {!scope &&
           sections.map((section) => (
             <div key={section.id} role="group" aria-label={section.title || undefined}>
-              {section.title && <h3 className="list-section">{section.title}</h3>}
+              {/* A search and „Archiviert“ keep plain titles; nothing is collapsed there. */}
+              {section.title &&
+                (compact && browsing && section.id !== 'archived' ? (
+                  <SectionHeader section={section} folder={folders.find((f) => f.id === section.id)} onMenu={onFolderMenu} />
+                ) : (
+                  <h3 className="list-section">{section.title}</h3>
+                ))}
               {section.rooms.map((room) => (
                 <RoomItem
                   key={`${section.id}:${room.token}`}
                   room={room}
+                  section={section.id}
                   active={room.token === activeToken}
                   now={now}
                   onMenu={onRoomMenu}
@@ -308,8 +319,11 @@ export function Sidebar() {
       </nav>
       {chatMenu && (
         <ChatMenu
-          key={chatMenu.token}
+          key={`${chatMenu.section}:${chatMenu.token}`}
           {...chatMenu}
+          // The folder a chat can be taken out of: the chosen one, in the compact view the
+          // one whose section the row stands in.
+          folder={compact ? chatMenu.section : folder}
           foldersSupported={canManage}
           searching={!browsing}
           onClose={() => setChatMenu(null)}
@@ -509,7 +523,7 @@ function FolderBar({
   )
 }
 
-/** Menu of a folder (docs/folders.md „Menü eines Ordners“); the focus goes back to its tab. */
+/** Menu of a folder (docs/folders.md „Menü eines Ordners“); the focus goes back to its tab, in the compact view to the head of its section. */
 function FolderMenu({
   folder,
   x,
@@ -550,6 +564,66 @@ function FolderMenu({
   return open ? <MessageMenu x={x} y={y} items={items} label={`Ordner-Menü ${folder.name}`} onClose={() => setOpen(false)} /> : null
 }
 
+/**
+ * Head of a section of the compact view (docs/folders.md „Kompakte Ansicht am Desktop“): the
+ * whole row opens and closes it, the arrow points down while it is open. No counter: a
+ * collapsed section keeps its unread chats, chats with a call and the open chat. A right
+ * click or the context-menu key opens the menu of the folder behind the section;
+ * „Favoriten“ and „Chats“ have none.
+ */
+function SectionHeader({
+  section,
+  folder,
+  onMenu,
+}: {
+  section: SectionView
+  folder: FolderView | undefined
+  onMenu: (folder: FolderView, x: number, y: number) => void
+}) {
+  const label = [
+    section.title,
+    folder?.kind === 'custom' ? 'Ordner' : '',
+    ...(section.collapsed
+      ? ['eingeklappt', `${section.rooms.length} von ${section.total} ${section.total === 1 ? 'Chat' : 'Chats'} sichtbar`]
+      : []),
+  ]
+    .filter(Boolean)
+    .join(', ')
+  const menuBelow = (el: HTMLElement) => {
+    if (!folder) return
+    const r = el.getBoundingClientRect()
+    onMenu(folder, r.left + 14, r.bottom)
+  }
+  return (
+    <h3 className="list-section section-head">
+      <button
+        className="section-toggle"
+        aria-expanded={!section.collapsed}
+        aria-label={label}
+        data-section={section.id}
+        onClick={() => toggleSection(section.id)}
+        onContextMenu={(e: MouseEvent<HTMLButtonElement>) => {
+          e.preventDefault()
+          // The context-menu key also ends up here (without a pointer position).
+          if (e.clientX === 0 && e.clientY === 0) menuBelow(e.currentTarget)
+          else if (folder) onMenu(folder, e.clientX, e.clientY)
+        }}
+        onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
+          if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+            e.preventDefault()
+            menuBelow(e.currentTarget)
+          }
+        }}
+      >
+        <span className="ellipsis">{section.title}</span>
+        <svg className={`chevron${section.collapsed ? '' : ' open'}`} viewBox="0 0 16 16" width="12" height="12" aria-hidden>
+          <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" d="M6 3.5l4.5 4.5L6 12.5" />
+        </svg>
+      </button>
+    </h3>
+  )
+}
+
 /** docs/connection.md: small, thin and muted, next to a title. */
 export function ConnectingSpinner() {
   return <span className="spinner tiny quiet" role="status" aria-label="Verbinde …" />
@@ -567,14 +641,17 @@ function useNow(intervalMs: number): number {
 
 const RoomItem = memo(function RoomItem({
   room,
+  section,
   active,
   now,
   onMenu,
 }: {
   room: RoomView
+  /** The part of the list the row stands in: the chat menu takes a chat out of that folder. */
+  section: string
   active: boolean
   now: number
-  onMenu: (token: string, x: number, y: number) => void
+  onMenu: (token: string, section: string, x: number, y: number) => void
 }) {
   // Compact view (docs/compact-view.md): one line; time and preview stay for screen readers.
   const compact = useAppearance().layout === 'compact'
@@ -603,14 +680,14 @@ const RoomItem = memo(function RoomItem({
         // The context-menu key also ends up here (without a pointer position).
         if (e.clientX === 0 && e.clientY === 0) {
           const r = e.currentTarget.getBoundingClientRect()
-          onMenu(room.token, r.left + 24, r.top + r.height / 2)
-        } else onMenu(room.token, e.clientX, e.clientY)
+          onMenu(room.token, section, r.left + 24, r.top + r.height / 2)
+        } else onMenu(room.token, section, e.clientX, e.clientY)
       }}
       onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
         if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
           e.preventDefault()
           const r = e.currentTarget.getBoundingClientRect()
-          onMenu(room.token, r.left + 24, r.top + r.height / 2)
+          onMenu(room.token, section, r.left + 24, r.top + r.height / 2)
         }
       }}
     >
@@ -679,6 +756,7 @@ function BellOffIcon() {
  */
 function ChatMenu({
   token,
+  folder: chosen,
   x,
   y,
   foldersSupported,
@@ -686,6 +764,8 @@ function ChatMenu({
   onClose,
 }: {
   token: string
+  /** The chosen folder, or in the compact view the id of the section the row stands in. */
+  folder: string
   x: number
   y: number
   foldersSupported: boolean
@@ -697,7 +777,6 @@ function ChatMenu({
   // The own folders in the order of the row; it follows every `roomsChanged`.
   const all = useStore((s) => s.folders)
   const own = useMemo(() => all.filter((f) => f.kind === 'custom'), [all])
-  const chosen = useStore((s) => s.folder)
   const [menuOpen, setMenuOpen] = useState(true)
   const [naming, setNaming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -753,7 +832,7 @@ function ChatMenu({
         { label: 'Ordner erstellen …', onSelect: () => setNaming(true) },
       ],
     })
-  // Only while an own folder is chosen and the chat stands in it.
+  // Only while an own folder is chosen, or the row stands in its section, and the chat is in it.
   if (!searching && own.some((f) => f.id === chosen) && room.tagIds.includes(chosen))
     items.push({
       label: 'Aus Ordner entfernen',

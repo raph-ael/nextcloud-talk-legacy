@@ -11,6 +11,8 @@ const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
 let current: Appearance = { theme: 'system', accent: 'blau', layout: 'bubbles' }
 let dark = darkQuery.matches
 const listeners = new Set<() => void>()
+const layoutListeners = new Set<() => void>()
+let appliedLayout: Layout = current.layout
 
 function apply(): void {
   const colors = dark ? accentById(current.accent).dark : accentById(current.accent).light
@@ -20,6 +22,10 @@ function apply(): void {
   root.setProperty('--bubble-own', colors.bubble)
   document.documentElement.dataset.layout = current.layout
   listeners.forEach((l) => l())
+  if (appliedLayout !== current.layout) {
+    appliedLayout = current.layout
+    layoutListeners.forEach((l) => l())
+  }
 }
 
 /** Before the first render (main.tsx): nothing shows in the default accent first. */
@@ -48,6 +54,11 @@ export function setLayout(layout: Layout): void {
   current = { ...current, layout }
   apply()
   void window.talk.setLayout(layout)
+}
+
+/** Called after every change of the view: the chat list differs between the two (docs/folders.md). */
+export function onLayoutChange(listener: () => void): void {
+  layoutListeners.add(listener)
 }
 
 /** The compact view is on (docs/compact-view.md), outside React. */

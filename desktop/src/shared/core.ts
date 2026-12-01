@@ -223,13 +223,21 @@ export interface UserView {
   subline: string
 }
 
-/** One part of the list of a folder (docs/folders.md). */
+/** One part of the chat list: of a folder, or a section of the compact view (docs/folders.md). */
 export interface SectionView {
-  /** `favorites`, `chats`, or in a search `archived`. Row keys are part id + token. */
+  /**
+   * `favorites`, `chats`, or in a search `archived`; in the compact view also the id of the
+   * folder behind the section. Row keys are part id + token.
+   */
   id: string
-  /** „Favoriten“, „Chats“ or „Archiviert“; empty when it is the only part: then no title. */
+  /** „Favoriten“, „Chats“, „Archiviert“ or the name of the folder; empty when it is the only part: then no title. */
   title: string
+  /** Collapsed, only what must not go under: unread chats, chats with a call and the open chat. */
   rooms: RoomView[]
+  /** Only in `roomSections`; `folderRooms` always says false. */
+  collapsed: boolean
+  /** All chats of the part, also the ones a collapsed section leaves out. */
+  total: number
 }
 
 /** „Sortierung“ of the chats in every folder (docs/folders.md). */
@@ -773,6 +781,14 @@ export interface TalkApi {
    * text or open chat. A search ignores the folder. „Ungelesen“ keeps `activeToken`.
    */
   folderRooms(folder: string, query: string, activeToken: string | null): Promise<SectionView[]>
+  /**
+   * The chat list of the compact view (docs/folders.md „Kompakte Ansicht am Desktop“): the
+   * folders as sections one below the other. Again on `roomsChanged` and on another search
+   * text or open chat. A search gives the same as `folderRooms`.
+   */
+  roomSections(query: string, activeToken: string | null): Promise<SectionView[]>
+  /** Opens or closes a section of the compact view (this device and account); `roomsChanged` follows. */
+  toggleSection(id: string): Promise<void>
   /** Puts a folder that fills itself into the row or takes it out (this device and account). */
   setFolderEnabled(id: string, on: boolean): Promise<string | null>
   /** „Alle als gelesen markieren“ in the menu of a folder. */
