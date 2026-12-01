@@ -44,7 +44,7 @@ Solange ein Konto noch keine Chatliste hat (weder vom Server noch aus dem Cache)
 ## Anzeige
 
 ### Chatliste
-- `connecting`: ein Ladekreis neben dem Titel „Chats“. Hat die Plattform einen großen Titel mit eigener Zeile darunter (iOS 26), steht er dort.
+- `connecting`: ein Ladekreis neben dem Titel „Chats“. Der Titel bleibt dabei an seinem Platz. Unter iOS 26 steht „Chats“ klein in der Kopfzeile (docs/folders.md, „Hintergrund der Leiste und der Kopf beim Scrollen“), der Ladekreis hängt rechts daran; iOS 17 und 18 behalten den großen Titel.
 - `offline`: Ladekreis und daneben „Keine Verbindung“ in der gedämpften Textfarbe, als zweite Zeile unter dem Titel oder an der Stelle, die die Kopfzeile der Plattform dafür hat.
 
 ### Chat
