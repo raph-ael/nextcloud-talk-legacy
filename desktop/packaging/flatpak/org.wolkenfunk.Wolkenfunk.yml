@@ -1,7 +1,7 @@
 # Flatpak manifest for Wolkenfunk (desktop). Builds everything from source, offline:
 # the Rust core (napi module) with cargo, the Electron app with npm/electron-vite/electron-builder.
-# Generated offline sources: ./update-sources.sh (README.md). For Flathub this file goes into the
-# flathub/org.wolkenfunk.Wolkenfunk repo together with the two generated JSON files.
+# Generated offline sources: ./update-sources.sh (README.md). Published in our own Flatpak
+# repository on pkg.wolkenfunk.org by desktop/scripts/release-flatpak.sh (not on Flathub).
 app-id: org.wolkenfunk.Wolkenfunk
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
@@ -56,7 +56,8 @@ modules:
         CARGO_NET_OFFLINE: 'true'
     build-commands:
       # Rust core → desktop/native/talk_node.node (what scripts/build-core.sh does, offline).
-      - cargo --offline build --manifest-path core/Cargo.toml --release -p talk-node
+      # -j: flatpak-builder --jobs=N keeps a weak build machine alive (default: all cores).
+      - cargo --offline build -j ${FLATPAK_BUILDER_N_JOBS} --manifest-path core/Cargo.toml --release -p talk-node
       - install -Dm644 core/target/release/libtalk_node.so desktop/native/talk_node.node
       # Electron app, unpacked (no AppImage/deb inside Flatpak).
       - cd desktop && npm ci --offline --no-audit --no-fund
@@ -72,11 +73,17 @@ modules:
         /app/share/icons/hicolor/${s}x${s}/apps/org.wolkenfunk.Wolkenfunk.png; done
       - install -Dm644 desktop/packaging/linux/org.wolkenfunk.Wolkenfunk.metainfo.xml -t /app/share/metainfo
     sources:
-      # Local test build: the working tree (the manifest lies in desktop/packaging/flatpak/).
+      # The source tree. A local test build takes the working tree (the manifest lies in
+      # desktop/packaging/flatpak/); release-flatpak.sh puts a clean export of the release commit
+      # (git archive) in its place, so nothing untracked gets into a published build.
       - type: dir
         path: ../../..
         skip:
           - .git
+          - .env
+          - desktop/packaging/flatpak/.flatpak-builder
+          - desktop/packaging/flatpak/build-dir
+          - desktop/packaging/flatpak/repo
           - core/target
           - desktop/node_modules
           - desktop/native
@@ -87,11 +94,6 @@ modules:
           - ios
           - website
           - push-proxy
-      # Flathub: a fixed release instead of the working tree.
-      # - type: git
-      #   url: https://github.com/raph-ael/nextcloud-talk-legacy.git
-      #   tag: v0.6.1
-      #   commit: 41545a462878b3a70ba8eaa2bb61ab56a3f2e0b9
       - generated-sources.json
       - cargo-sources.json
       - type: file

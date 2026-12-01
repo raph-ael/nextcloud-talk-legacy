@@ -5,3 +5,4 @@ cargo-sources.json
 .flatpak-builder/
 build-dir/
 repo/
+.sources-stamp
