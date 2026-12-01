@@ -11,7 +11,7 @@ Für jeden Schritt gibt es ein Skript, von Hand kommt nichts dazu.
 | macOS | `.dmg`, universal, mit Developer ID signiert und von Apple notarisiert | pkg.wolkenfunk.org/mac | **aktualisiert sich selbst** (`latest-mac.yml`, ein `.zip` der App) |
 | Linux | `.deb` mit APT-Paketquelle | pkg.wolkenfunk.org/apt | über `apt upgrade` |
 | Linux | AppImage | pkg.wolkenfunk.org/appimage | **aktualisiert sich selbst** (`latest-linux.yml`) |
-| Linux | Flatpak | Flathub (in Vorbereitung) | über Flathub bzw. das Software-Center |
+| Linux | Flatpak | pkg.wolkenfunk.org/flatpak (eigene Paketquelle, nicht Flathub) | über Flatpak: `flatpak update` bzw. das Software-Center |
 | Android | App Bundle | Google Play | über Google Play |
 | Android | APK, signiert | pkg.wolkenfunk.org/android | keine (neue APK installieren) |
 | iOS | App Store | App Store Connect über Codemagic | über den App Store |
@@ -23,7 +23,7 @@ Selbst aktualisieren sich nur Pakete ohne Paketverwaltung dahinter. Das prüft `
 - Ein `.deb` oder Flatpak aktualisiert sich nie selbst.
 
 **IDs:**
-- Desktop `org.wolkenfunk.Wolkenfunk` (Flathub, Desktop-Datei, Windows AppUserModelId).
+- Desktop `org.wolkenfunk.Wolkenfunk` (Flatpak, Desktop-Datei, Windows AppUserModelId).
 - Android und iOS `org.wolkenfunk.app`.
 
 ## Aufbau von pkg.wolkenfunk.org
@@ -31,6 +31,7 @@ Selbst aktualisieren sich nur Pakete ohne Paketverwaltung dahinter. Das prüft `
 ```
 apt/        signiertes APT-Repo (dists/, pool/), wolkenfunk.asc, wolkenfunk.sources, wolkenfunk_amd64.deb →
 appimage/   Wolkenfunk-X.Y.Z-x86_64.AppImage, latest-linux.yml, Wolkenfunk-x86_64.AppImage →
+flatpak/    repo/ (signiertes OSTree-Repository, Zweig stable), wolkenfunk.flatpakref, wolkenfunk.flatpakrepo
 windows/    Wolkenfunk-Setup-X.Y.Z.exe(.blockmap), latest.yml, Wolkenfunk-Setup.exe →
 mac/        Wolkenfunk-X.Y.Z-universal.dmg, Wolkenfunk.dmg →, Wolkenfunk-X.Y.Z-universal-mac.zip(.blockmap), latest-mac.yml
 android/    wolkenfunk-X.Y.Z[-abi].apk, wolkenfunk.apk →
@@ -38,7 +39,7 @@ latest.json neueste Version je Kanal mit Größe und SHA-256
 ```
 
 - **Feste Links** (`→`, Symlink auf die neueste Datei) verlinkt die Webseite. Sie ändern sich nie.
-- **Aufbewahrung:** Jeder Ordner behält die letzten 3 Versionen und hat eine `SHA256SUMS`.
+- **Aufbewahrung:** Jeder Ordner behält die letzten 3 Versionen und hat eine `SHA256SUMS`. Im Flatpak-Repository sind es die letzten 3 Stände des Zweigs.
 - **Server:** Die Dateien liegen statisch auf dem Webserver der Webseite. Betrieb und Zugang sind in der Server-Doku beschrieben, nicht hier.
 
 ## Eine Version veröffentlichen
@@ -59,15 +60,17 @@ latest.json neueste Version je Kanal mit Größe und SHA-256
       | Android | `android/scripts/release-android.sh` | `assembleRelease`, signiert mit dem Release-Schlüssel, lädt hoch |
       | macOS | `desktop/scripts/release-mac.sh` | synchronisiert zum Mac-Host, baut dort, holt die `.dmg`, lädt hoch. Mit `MAC_SIGN=1` signiert, notarisiert und geprüft, dazu `.zip` und `latest-mac.yml` für den Updater, siehe „macOS signieren“ |
       | Windows | `desktop/scripts/release-windows.sh` | wartet auf die CI, holt die Artefakte per `gh run download`, lädt hoch |
+      | Flatpak | `desktop/scripts/release-flatpak.sh` | baut das Flatpak offline aus dem Commit, signiert, legt es in die eigene Paketquelle, lädt hoch (`desktop/packaging/flatpak/README.md`) |
 
    5. schreibt zum Schluss `latest.json`.
+   Das Flatpak steht am Ende: Sein Bau dauert am längsten, und bricht er ab, sind die anderen Kanäle schon veröffentlicht.
 4. **Kanäle einzeln:** Bricht ein Kanal ab, geht es mit `ONLY=mac,windows scripts/release.sh X.Y.Z` weiter. Vorher Tag und Commit entfernen oder das Kanal-Skript direkt aufrufen. Jedes Kanal-Skript läuft auch allein, mit `DRY_RUN=1` und `SKIP_BUILD=1`.
 5. **Google Play:** nur nach Absprache, nach dem echten Lauf.
    - Aus dem Tag ein App Bundle bauen: `./gradlew :app:bundleRelease` in `android/`, signiert mit dem Upload-Schlüssel, mit `TALK_PUSH_PROXY_URL` wie bei der APK.
    - Das Bundle über die Google Play Developer API in die Produktion laden. Google prüft die Version, danach erscheint sie von selbst.
    - Google signiert die ausgelieferte App mit demselben Schlüssel wie unsere APK. Wer die APK hat, kann deshalb zu Google Play wechseln, ohne die App zu löschen, und umgekehrt.
 6. **iOS:** über Codemagic, Tag `ios-vX.Y.Z` oder manuell. Nur nach Absprache, TestFlight oder App Store nicht automatisch.
-7. **Flathub:** neue Version im Flathub-Repo eintragen (`desktop/packaging/flatpak/README.md`).
+7. **Flathub:** dort steht Wolkenfunk nicht (`desktop/packaging/flatpak/README.md`, „Warum nicht Flathub“). Das Flatpak kommt aus der eigenen Paketquelle, siehe oben.
 8. **Prüfen:**
    - Alle festen Links liefern 200.
    - `latest.json` zeigt die neue Version.
@@ -79,7 +82,7 @@ Im Repo steht kein Schlüssel und kein Passwort. Die Skripte lesen sie aus der U
 
 | Wofür | Wo | Variable |
 |---|---|---|
-| APT-Repo signieren | `~/.config/wolkenfunk/apt-gnupg` (GnuPG-Home, ed25519, siehe `desktop/packaging/README.md`) | `WOLKENFUNK_GNUPGHOME` |
+| APT-Repo und Flatpak-Paketquelle signieren | `~/.config/wolkenfunk/apt-gnupg` (GnuPG-Home, ed25519, siehe `desktop/packaging/README.md`) | `WOLKENFUNK_GNUPGHOME` |
 | Android-APK signieren | Keystore außerhalb des Repos | `WOLKENFUNK_KEYSTORE`, `WOLKENFUNK_KEYSTORE_PASSWORD`, `WOLKENFUNK_KEY_ALIAS`, `WOLKENFUNK_KEY_PASSWORD` |
 | App Bundle für Google Play signieren und hochladen | Upload-Schlüssel (eigener Keystore) und Dienstkonto für die API, beide außerhalb des Repos | dieselben `WOLKENFUNK_*`-Variablen, für diesen Bau auf den Upload-Schlüssel gesetzt |
 | Push in den mobilen Apps | Adresse des Push-Proxys (`push-proxy/`) und Firebase-Konfiguration | `TALK_PUSH_PROXY_URL` (auch in der Codemagic-Umgebung für iOS), `android/app/google-services.json` (nicht im Repo) |
@@ -91,7 +94,7 @@ Im Repo steht kein Schlüssel und kein Passwort. Die Skripte lesen sie aus der U
 
 **Alle Schlüssel sichern**, etwa im Passwortmanager:
 - Ohne den Android-Schlüssel lassen sich installierte APKs nicht mehr aktualisieren.
-- Ohne den APT-Schlüssel muss jeder Nutzer die Paketquelle neu einrichten.
+- Ohne den APT-Schlüssel muss jeder Nutzer die Paketquelle neu einrichten. Das gilt auch für die Flatpak-Paketquelle, sie ist mit demselben Schlüssel signiert.
 
 **Stand der Signaturen:**
 - Windows: signiert, seit `WIN_SIGN` auf `1` steht (siehe unten). Die Versionen bis 0.6.14 sind unsigniert, dort zeigt SmartScreen „Unbekannter Herausgeber“.

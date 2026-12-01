@@ -2,12 +2,13 @@
 # One release of every app, on the Linux release machine (docs/release.md):
 #
 #   scripts/release.sh X.Y.Z [development|stable]
-#   ONLY=linux,android scripts/release.sh X.Y.Z    only some channels (linux, windows, mac, android)
+#   ONLY=linux,android scripts/release.sh X.Y.Z    only some channels (linux, windows, mac, android, flatpak)
 #   DRY_RUN=1 scripts/release.sh X.Y.Z             build and stage locally, no commit, tag or upload
 #
 # Steps: checks → scripts/set-version.sh → commit "Release X.Y.Z" + tag vX.Y.Z → push (starts the
 # Windows CI) → release-linux.sh, release-android.sh, release-mac.sh, release-windows.sh (waits for
-# the CI) → https://pkg.wolkenfunk.org/latest.json. iOS goes through Codemagic separately.
+# the CI), release-flatpak.sh → https://pkg.wolkenfunk.org/latest.json. iOS goes through Codemagic
+# separately.
 #
 # Each channel script only touches its own folder on the server and can run alone; this script
 # runs them one after the other and stops at the first failure (rerun with ONLY= for the rest).
@@ -17,7 +18,7 @@ ROOT=$PWD
 
 VERSION="${1:?usage: scripts/release.sh X.Y.Z [development|stable]}"
 TYPE="${2:-development}"
-ONLY="${ONLY:-linux,android,mac,windows}"
+ONLY="${ONLY:-linux,android,mac,windows,flatpak}"
 DRY_RUN="${DRY_RUN:-0}"
 source scripts/pkg-env.sh
 HOST="$PKG_HOST"
@@ -73,13 +74,15 @@ if want linux;   then step "linux";   (cd desktop && scripts/release-linux.sh); 
 if want android; then step "android"; android/scripts/release-android.sh; fi
 if want mac;     then step "mac";     desktop/scripts/release-mac.sh; fi
 if want windows; then step "windows"; desktop/scripts/release-windows.sh "$VERSION"; fi
+# Last: the longest build; when it fails the other channels are out already.
+if want flatpak; then step "flatpak"; desktop/scripts/release-flatpak.sh; fi
 
 # --- latest.json -------------------------------------------------------------------------
 # What the website and humans read: the newest version per channel with checksums. Built from
 # the stage, which every channel script mirrors from the server before adding its files.
 step "latest.json"
 if [[ "$DRY_RUN" != 1 ]]; then
-  for dir in apt appimage windows mac android; do
+  for dir in apt appimage windows mac android flatpak; do
     mkdir -p "$STAGE/$dir"
     rsync -a --delete "$HOST:$REMOTE/$dir/" "$STAGE/$dir/" 2>/dev/null || true
   done
@@ -92,6 +95,7 @@ links = {  # channel: fixed link (symlink to the newest file), see docs/release.
     "mac": "mac/Wolkenfunk.dmg",
     "linux-deb": "apt/wolkenfunk_amd64.deb",
     "linux-appimage": "appimage/Wolkenfunk-x86_64.AppImage",
+    "linux-flatpak": "flatpak/wolkenfunk.flatpakref",
     "android": "android/wolkenfunk.apk",
 }
 out = {"version": version, "date": datetime.date.today().isoformat(), "downloads": {}}

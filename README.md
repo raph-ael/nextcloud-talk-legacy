@@ -38,10 +38,11 @@ Die App spricht nur mit deinem Server: kein zusätzliches Konto, kein Tracking.
 | **macOS** | [Wolkenfunk.dmg](https://pkg.wolkenfunk.org/mac/Wolkenfunk.dmg) | macOS 12 oder neuer, Intel und Apple Silicon | automatisch |
 | **Debian, Ubuntu** | [wolkenfunk_amd64.deb](https://pkg.wolkenfunk.org/apt/wolkenfunk_amd64.deb) | ab Debian 12 und Ubuntu 22.04, x86_64 | mit den Systemupdates |
 | **Linux allgemein** | [Wolkenfunk-x86_64.AppImage](https://pkg.wolkenfunk.org/appimage/Wolkenfunk-x86_64.AppImage) | alle Distributionen, x86_64 | automatisch |
+| **Linux (Flatpak)** | [wolkenfunk.flatpakref](https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref) | alle Distributionen mit Flatpak, x86_64 | über Flatpak (`flatpak update`) |
 | **Android** | [wolkenfunk.apk](https://pkg.wolkenfunk.org/android/wolkenfunk.apk) | Android 8 oder neuer | von Hand: neue APK darüber installieren |
 | **iOS** | bald im App Store | iPhone, iOS 17 oder neuer | |
 
-Die Links zeigen immer auf die neueste Version. Flathub ist in Vorbereitung.
+Die Links zeigen immer auf die neueste Version. Das Flatpak kommt aus unserer eigenen Paketquelle, nicht von Flathub (`flatpak install https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref`).
 
 Wolkenfunk ist noch in Entwicklung, das hier sind frühe Testversionen. Die Pakete für Windows und
 macOS sind signiert. Windows kann trotzdem nachfragen, solange die Signatur neu ist:

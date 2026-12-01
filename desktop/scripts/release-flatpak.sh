@@ -60,7 +60,9 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
   sed 's|^\(  *\)path: \.\./\.\./\.\.$|\1path: src|' "$FP/$ID.yml" > "$WORK/$ID.yml"
   grep -q '^ *path: src$' "$WORK/$ID.yml" || { echo "manifest: source path not found" >&2; exit 1; }
 
-  flatpak run org.flatpak.Builder --user --force-clean --install-deps-from=flathub \
+  # --disable-rofiles-fuse: the FUSE helper of the builder does not start on every system
+  # ("fusermount: … is not a socket"); without it the build only checks out a little slower.
+  flatpak run org.flatpak.Builder --user --force-clean --disable-rofiles-fuse --install-deps-from=flathub \
     --jobs="${FLATPAK_JOBS:-2}" --state-dir="$WORK/state" --repo="$WORK/repo" \
     --default-branch="$BRANCH" --subject="Wolkenfunk $VERSION" \
     "$WORK/build" "$WORK/$ID.yml"
