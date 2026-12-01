@@ -1,6 +1,6 @@
 # Teilen – aus anderen Apps in einen Chat senden
 
-Verbindlich für Android und iOS. Der iOS-Teil ist festgelegt, aber noch nicht in einer veröffentlichten Version. Am Desktop gibt es kein Teilen aus anderen Programmen.
+Verbindlich für Android und iOS. Android teilt seit 0.6.16, iOS seit 0.6.17. Am Desktop gibt es kein Teilen aus anderen Programmen.
 
 Wolkenfunk steht im Teilen-Menü des Systems, und die zuletzt aktiven Chats stehen dort direkt als Ziel. Gesendet wird über denselben Weg wie aus dem Chat (`docs/attachments.md`): über den Postausgang, mit Fortschritt und Warten ohne Netz. Auf Android steht die Nachricht danach als ausstehende Blase im Chat, auf iOS sendet das Teilen-Blatt selbst und schließt erst danach.
 
