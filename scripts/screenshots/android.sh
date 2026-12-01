@@ -41,9 +41,16 @@ for n in re.findall(r"<node [^>]*>", x):
 }
 # Waits until a node with exactly this text (or content description) is visible; prints "x y".
 wait_for() {
-  local label=$1 timeout=${2:-30} hit
+  local label=$1 timeout=${2:-30} all hit
   for _ in $(seq "$timeout"); do
-    hit=$(nodes | awk -F'\t' -v l="$label" '!h && ($1 == l || $2 == l) {print $3, $4; h = 1}' || true)
+    all=$(nodes)
+    # Shortly after its start a slow emulator puts "… isn't responding" over everything.
+    if grep -q "isn't responding" <<<"$all"; then
+      adb shell input tap $(awk -F'\t' '$1 == "Wait" {print $3, $4; exit}' <<<"$all")
+      sleep 2
+      continue
+    fi
+    hit=$(awk -F'\t' -v l="$label" '!h && ($1 == l || $2 == l) {print $3, $4; h = 1}' <<<"$all" || true)
     [ -n "$hit" ] && { echo "$hit"; return 0; }
     sleep 1
   done
@@ -65,6 +72,17 @@ assert im.size == (1080, 2400), im.size
 im.save(sys.argv[2], "WEBP", quality=85, method=6)' "$RAW/$1.png" "$OUT/android-$1.webp"
   echo "→ $OUT/android-$1.webp"
 }
+own_avatar() {   # the own avatar in the title bar can come late; a flat circle is its placeholder
+  for _ in $(seq 20); do
+    adb exec-out screencap -p | python3 -c '
+import io, sys
+from PIL import Image
+im = Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB").crop((60, 187, 110, 237))
+sys.exit(0 if len(im.getcolors(2500)) > 50 else 1)' && return 0
+    sleep 1
+  done
+  echo "own avatar did not load" >&2; return 1
+}
 demo_mode() {
   adb shell settings put global sysui_demo_allowed 1
   local b="am broadcast -a com.android.systemui.demo -e command"
@@ -78,7 +96,7 @@ demo_mode() {
 cleanup() {
   adb shell am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1 || true
   adb shell cmd uimode night no >/dev/null 2>&1 || true
-  scripts/screenshots/demo-server.sh stop >/dev/null 2>&1 || true
+  scripts/screenshots/demo-server.sh stop 8099 >/dev/null 2>&1 || true   # only ours, other ports may belong to another run
   rm -rf "$RAW"
 }
 
@@ -98,11 +116,13 @@ login() {
   flows() { adb shell dumpsys activity activities | grep -o "$SERVER/index.php/login/v2/flow/[0-9a-f]*" | sort -u || true; }
   local before url=""
   before=$(flows)
-  tap "Anmelden"
-  for _ in $(seq 20); do
-    url=$(comm -13 <(echo "$before") <(flows) | head -1)
-    [ -n "$url" ] && break
-    sleep 0.5
+  for _ in 1 2 3; do   # again if such a dialog swallowed the tap
+    tap "Anmelden" 10 || true
+    for _ in $(seq 20); do
+      url=$(comm -13 <(echo "$before") <(flows) | head -1)
+      [ -n "$url" ] && break 2
+      sleep 0.5
+    done
   done
   [ -n "$url" ] || { echo "login flow did not open" >&2; exit 1; }
   curl -s "${url/10.0.2.2/127.0.0.1}" >/dev/null || true   # 404 once the app has collected it
@@ -114,6 +134,7 @@ login() {
 scenes() {   # scenes <hell|dunkel>
   local theme=$1
   sleep 4   # avatars and previews
+  own_avatar
   shot "chats-$theme"
 
   tap "Gartenprojekt"
