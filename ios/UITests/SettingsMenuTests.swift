@@ -14,7 +14,7 @@ final class SettingsMenuTests: XCTestCase {
         for key in ["TALK_DEV_SERVER", "TALK_DEV_USER", "TALK_DEV_PASS"] {
             if let v = env[key] { app.launchEnvironment[key] = v }
         }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-notifications.asked.start", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 30), "no chat list")
     }
@@ -164,7 +164,24 @@ final class SettingsMenuTests: XCTestCase {
         backToList()
     }
 
-    private func folder(_ name: String) -> XCUIElement { app.buttons["folder:\(name)"] }
+    /// A folder of the row, brought into view: the row scrolls sideways.
+    private func folder(_ name: String) -> XCUIElement {
+        let f = app.buttons["folder:\(name)"]
+        let width = app.windows.firstMatch.frame.width
+        func shown() -> Bool { f.frame.minX >= 0 && f.frame.maxX <= width }
+        guard f.exists, !shown() else { return f }
+        // Drag along the row at the height of its folders.
+        let y = f.frame.midY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func drag(_ from: CGFloat, _ to: CGFloat) {
+            origin.withOffset(CGVector(dx: width * from, dy: y))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: width * to, dy: y)))
+            sleep(1)
+        }
+        for _ in 0..<3 where !shown() && f.frame.minX > 0 { drag(0.8, 0.3) }
+        for _ in 0..<3 where !shown() && f.frame.minX < 0 { drag(0.3, 0.8) }
+        return f
+    }
 
     private func until(_ e: XCUIElement, _ format: String, timeout: TimeInterval = 10, _ message: String) {
         let ok = XCTWaiter().wait(for: [expectation(for: NSPredicate(format: format), evaluatedWith: e)], timeout: timeout)
@@ -177,6 +194,20 @@ final class SettingsMenuTests: XCTestCase {
         for _ in 0..<4 where !entry.isHittable { app.swipeUp() }
         entry.tap()
         XCTAssertTrue(app.navigationBars["Chat-Ordner"].waitForExistence(timeout: 5), "no page Chat-Ordner")
+    }
+
+    /// A line of the page "Chat-Ordner", scrolled into view.
+    private func line(_ id: String) -> XCUIElement {
+        let e = app.descendants(matching: .any)[id].firstMatch
+        for _ in 0..<3 where !(e.exists && e.isHittable) {
+            app.swipeUp()
+            sleep(1)
+        }
+        for _ in 0..<3 where !(e.exists && e.isHittable) {
+            app.swipeDown()
+            sleep(1)
+        }
+        return e
     }
 
     /// The folders of the row from the left.
@@ -197,22 +228,24 @@ final class SettingsMenuTests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["folder-row:\(name)"].exists, name)
         }
         XCTAssertTrue(app.descendants(matching: .any)["folder-row:Familie & Freunde"].label.contains("4 Chats"))
-        for name in ["Ungelesen", "KI-Agenten"] {
-            XCTAssertTrue(app.descendants(matching: .any)["folder-suggestion:\(name)"].exists, name)
-        }
-        XCTAssertTrue(app.buttons["folder-create"].exists)
+        // "KI-Agenten" is on without an agent too: missing from the row, listed here.
+        XCTAssertTrue(line("folder-row:KI-Agenten").exists, "KI-Agenten")
+        XCTAssertTrue(line("folder-suggestion:Ungelesen").exists, "Ungelesen")
+        XCTAssertTrue(line("folder-create").exists)
         sleep(1)
         shot("chat-ordner")
 
         // 7: suggestions off and on.
-        app.buttons["folder-remove:Direktchats"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["folder-suggestion:Direktchats"].waitForExistence(timeout: 5))
-        app.buttons["folder-add:Ungelesen"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["folder-row:Ungelesen"].waitForExistence(timeout: 5))
+        line("folder-remove:Direktchats").tap()
+        sleep(1)
+        XCTAssertTrue(line("folder-suggestion:Direktchats").exists)
+        line("folder-add:Ungelesen").tap()
+        sleep(1)
+        XCTAssertTrue(line("folder-row:Ungelesen").exists)
         shot("chat-ordner-vorschlaege")
 
         // 5: create "Test Ordner" with Lesekreis.
-        app.buttons["folder-create"].tap()
+        line("folder-create").tap()
         let name = app.textFields["folder-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.typeText("Test Ordner")
@@ -226,7 +259,8 @@ final class SettingsMenuTests: XCTestCase {
         until(pick, "label CONTAINS ', ausgewählt'", "no tick")
         shot("chats-auswaehlen")
         app.buttons["pick-done"].tap()
-        let created = app.descendants(matching: .any)["folder-row:Test Ordner"]
+        sleep(2)
+        let created = line("folder-row:Test Ordner")
         XCTAssertTrue(created.waitForExistence(timeout: 10), "folder not created")
         XCTAssertTrue(created.label.contains("1 Chat"), created.label)
 
@@ -269,27 +303,25 @@ final class SettingsMenuTests: XCTestCase {
         sleep(2)
         shot("ordner-bearbeiten")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        let renamed = app.descendants(matching: .any)["folder-row:Test Umbenannt"]
+        sleep(2)
+        let renamed = line("folder-row:Test Umbenannt")
         XCTAssertTrue(renamed.waitForExistence(timeout: 10), "not renamed")
         XCTAssertTrue(renamed.label.contains("0 Chats"), renamed.label)
 
         // Move it one place up: before "Arbeit".
         app.buttons["folders-sort"].tap()
-        let handle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Neu anordnen' AND label CONTAINS 'Test Umbenannt'")).firstMatch
-        if handle.waitForExistence(timeout: 3) {
-            handle.press(forDuration: 0.6, thenDragTo: app.descendants(matching: .any)["folder-row:Arbeit"])
-            sleep(3)
-            shot("ordner-verschoben")
-        } else {
-            XCTFail("no reorder handle")
-        }
+        let handle = app.buttons["Test Umbenannt neu anordnen"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 3), "no reorder handle")
+        handle.press(forDuration: 0.6, thenDragTo: app.buttons["Arbeit neu anordnen"])
+        sleep(3)
+        shot("ordner-verschoben")
         app.buttons["folders-sort"].tap()
         backToList()
         XCTAssertEqual(folderRow(), ["Alle Chats", "Ungelesen", "Gruppen", "Familie & Freunde", "Test Umbenannt", "Arbeit"])
 
         // Delete it; the chats stay.
         openFolders()
-        renamed.tap()
+        line("folder-row:Test Umbenannt").tap()
         app.buttons["folder-delete"].tap()
         let alert = app.alerts["Diesen Chat-Ordner löschen? Die Chats bleiben erhalten."]
         XCTAssertTrue(alert.waitForExistence(timeout: 5), "no confirmation")
@@ -298,10 +330,11 @@ final class SettingsMenuTests: XCTestCase {
         until(renamed, "exists == false", "not deleted")
 
         // Back to the defaults.
-        app.buttons["folder-add:Direktchats"].tap()
-        XCTAssertTrue(app.buttons["folder-remove:Ungelesen"].waitForExistence(timeout: 5))
-        app.buttons["folder-remove:Ungelesen"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["folder-suggestion:Ungelesen"].waitForExistence(timeout: 5))
+        line("folder-add:Direktchats").tap()
+        sleep(1)
+        line("folder-remove:Ungelesen").tap()
+        sleep(1)
+        XCTAssertTrue(line("folder-suggestion:Ungelesen").exists)
         backToList()
         XCTAssertEqual(folderRow(), ["Alle Chats", "Direktchats", "Gruppen", "Familie & Freunde", "Arbeit"])
         XCTAssertTrue(folder("Alle Chats").isSelected, "a deleted folder stays chosen")

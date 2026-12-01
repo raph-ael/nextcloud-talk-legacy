@@ -16,7 +16,7 @@ final class FolderTests: XCTestCase {
         for key in ["TALK_DEV_SERVER", "TALK_DEV_USER", "TALK_DEV_PASS"] {
             if let v = env[key] { app.launchEnvironment[key] = v }
         }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-notifications.asked.start", "YES"]
         app.launch()
         XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 30), "no chat list")
     }
@@ -28,7 +28,24 @@ final class FolderTests: XCTestCase {
         add(a)
     }
 
-    private func folder(_ name: String) -> XCUIElement { app.buttons["folder:\(name)"] }
+    /// A folder of the row, brought into view: the row scrolls sideways.
+    private func folder(_ name: String) -> XCUIElement {
+        let f = app.buttons["folder:\(name)"]
+        let width = app.windows.firstMatch.frame.width
+        func shown() -> Bool { f.frame.minX >= 0 && f.frame.maxX <= width }
+        guard f.exists, !shown() else { return f }
+        // Drag along the row at the height of its folders.
+        let y = f.frame.midY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func drag(_ from: CGFloat, _ to: CGFloat) {
+            origin.withOffset(CGVector(dx: width * from, dy: y))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: width * to, dy: y)))
+            sleep(1)
+        }
+        for _ in 0..<3 where !shown() && f.frame.minX > 0 { drag(0.8, 0.3) }
+        for _ in 0..<3 where !shown() && f.frame.minX < 0 { drag(0.3, 0.8) }
+        return f
+    }
 
     private func until(_ e: XCUIElement, _ format: String, timeout: TimeInterval = 15, _ message: String) {
         let ok = XCTWaiter().wait(for: [expectation(for: NSPredicate(format: format), evaluatedWith: e)], timeout: timeout)
@@ -71,20 +88,21 @@ final class FolderTests: XCTestCase {
         sleep(2)
         shot("01-leiste")
 
-        // 1: the row stays put while the list scrolls (below the title, which shrinks).
+        // 1: the row stays put while the list scrolls (below the title, which shrinks first).
         app.swipeUp()
+        sleep(1)
+        let pinned = all.frame.minY
         app.swipeUp()
         sleep(1)
         XCTAssertTrue(all.isHittable, "the row scrolled away")
-        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'room:'")).allElementsBoundByIndex
-            .filter { $0.exists && $0.isHittable }
-        XCTAssertFalse(rows.isEmpty)
-        XCTAssertTrue(rows.allSatisfy { $0.frame.minY >= all.frame.maxY - 1 }, "a chat above the row")
+        XCTAssertEqual(all.frame.minY, pinned, accuracy: 1, "the row moves with the list")
+        let garden = app.buttons["room:Gartenprojekt"]
+        XCTAssertTrue(!garden.exists || garden.frame.maxY <= all.frame.maxY, "the list did not scroll")
         shot("01b-gescrollt")
         // A tap on the chosen folder jumps up.
         all.tap()
         sleep(1)
-        XCTAssertTrue(app.buttons["room:Gartenprojekt"].isHittable, "no jump to the top")
+        XCTAssertTrue(garden.waitForExistence(timeout: 3) && garden.frame.minY >= all.frame.maxY, "no jump to the top")
 
         // A folder shows only its chats; a tap on it again jumps up and changes nothing.
         folder("Gruppen").tap()

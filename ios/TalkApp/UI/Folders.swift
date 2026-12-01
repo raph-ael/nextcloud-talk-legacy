@@ -36,7 +36,9 @@ struct FolderBar: View {
                 }
             }
         }
-        .background(Talk.background)
+        // Only behind the row: a plain background would reach up under the navigation bar
+        // and cover the large title.
+        .background(Talk.background, ignoresSafeAreaEdges: [])
         .accessibilityIdentifier("folder-bar")
     }
 }
@@ -160,6 +162,7 @@ struct EmptyFolder: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 80)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("empty-folder")
     }
 }

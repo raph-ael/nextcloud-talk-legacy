@@ -16,7 +16,7 @@ final class AgentSectionTests: XCTestCase {
         for key in ["TALK_DEV_SERVER", "TALK_DEV_USER", "TALK_DEV_PASS"] {
             if let v = env[key] { app.launchEnvironment[key] = v }
         }
-        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-notifications.asked.start", "YES"]
     }
 
     override func tearDown() {
@@ -31,7 +31,24 @@ final class AgentSectionTests: XCTestCase {
         add(a)
     }
 
-    private func folder(_ name: String) -> XCUIElement { app.buttons["folder:\(name)"] }
+    /// A folder of the row, brought into view: the row scrolls sideways.
+    private func folder(_ name: String) -> XCUIElement {
+        let f = app.buttons["folder:\(name)"]
+        let width = app.windows.firstMatch.frame.width
+        func shown() -> Bool { f.frame.minX >= 0 && f.frame.maxX <= width }
+        guard f.exists, !shown() else { return f }
+        // Drag along the row at the height of its folders.
+        let y = f.frame.midY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func drag(_ from: CGFloat, _ to: CGFloat) {
+            origin.withOffset(CGVector(dx: width * from, dy: y))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: width * to, dy: y)))
+            sleep(1)
+        }
+        for _ in 0..<3 where !shown() && f.frame.minX > 0 { drag(0.8, 0.3) }
+        for _ in 0..<3 where !shown() && f.frame.minX < 0 { drag(0.3, 0.8) }
+        return f
+    }
     private var lena: XCUIElement { app.buttons["room:Lena Hoffmann"] }
 
     private func until(_ e: XCUIElement, _ format: String, timeout: TimeInterval = 20, _ message: String) {
