@@ -81,6 +81,14 @@
   </screenshots>
 
   <releases>
+    <release version="0.6.17" date="2026-12-01" type="development">
+      <description>
+        <p>Chat-Ordner statt einklappbarer Abschnitte. Über der Chatliste steht jetzt eine Leiste mit Ordnern: „Alle Chats“, „Direktchats“, „Gruppen“ und deine bisherigen Kategorien. Jeder Ordner zeigt, wie viel in ihm ungelesen ist. Einklappen gibt es nicht mehr, damit keine Nachricht in einem zugeklappten Abschnitt untergeht.</p>
+        <p>Ordner legst du in den Einstellungen unter „Chat-Ordner“ an oder über das Menü eines Chats mit „Zu Ordner hinzufügen“. Dort nimmst du auch „Direktchats“, „Gruppen“ und „KI-Agenten“ aus der Leiste oder fügst „Ungelesen“ hinzu.</p>
+        <p>iPhone: Aus anderen Apps teilen. Wolkenfunk steht jetzt im Teilen-Menü.</p>
+        <p>Windows: Nach einem Update bleiben keine alten Installationsdateien mehr liegen.</p>
+      </description>
+    </release>
     <release version="0.6.16" date="2026-11-29" type="development">
       <description>
         <p>Android: Aus anderen Apps teilen. Wolkenfunk steht jetzt im Teilen-Menü, und die zuletzt aktiven Chats stehen dort direkt als Ziel. Text landet im Eingabefeld des Chats, Bilder und Dateien gehen über den bekannten Sendebildschirm.</p>

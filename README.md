@@ -149,9 +149,10 @@ Prüfsummen: [SHA256SUMS](https://pkg.wolkenfunk.org/android/SHA256SUMS)
 
 ## Funktionen
 
-- **Chats mit Kategorien.** Du ordnest Chats in eigene Kategorien wie „Familie & Freunde“ oder
-  „Arbeit“, Favoriten stehen oben. Die Kategorien kommen vom Server und sind auf allen Geräten
-  gleich, auch im Browser.
+- **Chats in Ordnern.** Über der Chatliste steht eine Leiste mit Ordnern, jeder mit einem Zähler
+  für Ungelesenes: „Alle Chats“, „Direktchats“, „Gruppen“ und eigene Ordner wie „Familie &
+  Freunde“ oder „Arbeit“. Favoriten stehen in jedem Ordner oben. Eigene Ordner liegen auf dem
+  Server und sind auf allen Geräten gleich; im Browser erscheinen sie als Kategorien.
 - **Weiterlesen, wo du aufgehört hast.** Ein Chat öffnet sich an der Linie „5 ungelesene
   Nachrichten“. Trenner mit „Heute“, „Gestern“ oder dem Datum gliedern den Verlauf.
 - **Sprachnachrichten, Bilder und Anhänge.** Dazu Antworten auf einzelne Nachrichten, Reaktionen
@@ -175,7 +176,7 @@ Mehr dazu mit Bildern auf [wolkenfunk.org/funktionen](https://wolkenfunk.org/fun
 ## Was du brauchst
 
 - **Ein Konto auf einer Nextcloud mit Talk.** Wolkenfunk braucht Talk 23 oder neuer, das gehört zu
-  Nextcloud 33. Kategorien gibt es ab Talk 24.
+  Nextcloud 33. Eigene Ordner gibt es ab Talk 24.
 - **Für Gruppenanrufe das „High-Performance-Backend“** von Talk auf dem Server. Ob es eingerichtet
   ist, weiß die Person, die deine Nextcloud betreibt.
 
