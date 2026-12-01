@@ -6,7 +6,7 @@
 
 <p>
   <b>Schnelle, native Apps für <a href="https://nextcloud.com/talk/">Nextcloud Talk</a></b><br>
-  für Windows, macOS, Linux und Android, bald auch für iOS
+  für Windows, macOS, Linux, Android und iOS
 </p>
 
 <p>
@@ -40,7 +40,7 @@ Die App spricht nur mit deinem Server: kein zusätzliches Konto, kein Tracking.
 | **Linux allgemein** | [Wolkenfunk-x86_64.AppImage](https://pkg.wolkenfunk.org/appimage/Wolkenfunk-x86_64.AppImage) | alle Distributionen, x86_64 | automatisch |
 | **Linux (Flatpak)** | [wolkenfunk.flatpakref](https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref) | alle Distributionen mit Flatpak, x86_64 | über Flatpak (`flatpak update`) |
 | **Android** | [wolkenfunk.apk](https://pkg.wolkenfunk.org/android/wolkenfunk.apk) | Android 8 oder neuer | von Hand: neue APK darüber installieren |
-| **iOS** | bald im App Store | iPhone, iOS 17 oder neuer | |
+| **iOS** | [App Store](https://apps.apple.com/de/app/wolkenfunk/id6834745289) | iPhone, iOS 17 oder neuer | über den App Store |
 
 Die Links zeigen immer auf die neueste Version. Das Flatpak kommt aus unserer eigenen Paketquelle, nicht von Flathub (`flatpak install https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref`).
 
@@ -189,7 +189,6 @@ Und so geht es los:
 
 ## Was noch fehlt
 
-- **iOS:** Die App gibt es noch nicht im App Store.
 - **Am Computer** kommen Benachrichtigungen nur, solange Wolkenfunk läuft. Die App bleibt dafür im
   Tray, und in den Einstellungen gibt es „Beim Anmelden starten“.
 - **Ende-zu-Ende-verschlüsselte Anrufe** kann Wolkenfunk noch nicht.

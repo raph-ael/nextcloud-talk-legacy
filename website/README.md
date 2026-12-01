@@ -56,7 +56,7 @@ Ohne das gilt alles als „bald“, es gibt also nie einen Link auf eine fehlend
 Release genügt `deploy.sh`, die Seite muss nicht angepasst werden.
 
 Android hat zwei Wege: den Knopf zu Google Play (fester Link auf den Eintrag der App, ohne
-`data-pkg`, immer sichtbar) und daneben die APK wie oben. Die iPhone-App ist noch in keinem Store.
+`data-pkg`, immer sichtbar) und daneben die APK wie oben. Das iPhone hat einen Knopf zum App Store (fester Link auf den Eintrag der App, ohne `data-pkg`).
 
 Neben den Knöpfen der Download-Seite steht `<span class="ver" data-version-of="URL"></span>`.
 `stage.py` trägt dort die Version ein, die hinter dem festen Link liegt: In `SHA256SUMS` steht
