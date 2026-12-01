@@ -426,4 +426,4 @@ Für den Chat „Notizen an mich“ liefert der Server ein Emoji-Bild. Die Clien
 - Zeilen: (8.5, 8.5)–(15.5, 8.5), (8.5, 12)–(15.5, 12) und (8.5, 15.5)–(12.5, 15.5).
 - Das 24er-Feld ist halb so groß wie der Durchmesser des Avatars und sitzt mittig.
 
-**Wo:** überall, wo das Bild eines Chats über sein Token gezeigt wird, also Chatliste, Chat-Kopf, Suche, Weiterleiten, Auswahl der Chats einer Kategorie und Erwähnungen. Jede Plattform löst das an einer Stelle (Desktop: `Avatar`).
+**Wo:** überall, wo das Bild eines Chats über sein Token gezeigt wird, also Chatliste, Chat-Kopf, Suche, Weiterleiten, Auswahl der Chats eines Ordners und Erwähnungen. Jede Plattform löst das an einer Stelle (Desktop: `Avatar`).

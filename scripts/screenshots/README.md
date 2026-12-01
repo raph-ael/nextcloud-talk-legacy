@@ -22,7 +22,7 @@ Die Szenen sind auf allen Plattformen gleich:
 
 | Name | Inhalt |
 |---|---|
-| `chats` | Chatliste mit den Kategorien „Familie & Freunde“ und „Arbeit“. Auf dem Desktop ist zusätzlich „Team Website“ offen. |
+| `chats` | Chatliste mit der Ordner-Leiste (eigene Ordner „Familie & Freunde“ und „Arbeit“). Auf dem Desktop ist zusätzlich „Team Website“ offen. |
 | `ungelesen` | „Gartenprojekt“ geöffnet an der Linie „5 ungelesene Nachrichten“, mit Bild |
 | `sprachnachricht` | „Familie“ mit der Sprachnachricht |
 
