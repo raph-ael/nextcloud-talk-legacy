@@ -233,8 +233,9 @@ sudo apt update &amp;&amp; sudo apt install wolkenfunk</code></pre>
             <h3>Flatpak</h3>
             <p>Für alle Distributionen mit Flatpak, 64-Bit (x86_64). Wolkenfunk kommt aus unserer eigenen Flatpak-Paketquelle, nicht von Flathub. Updates laufen über Flatpak: mit <code>flatpak update</code> oder im Software-Center.</p>
             <p class="dl-act"><a class="button ready" href="https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>wolkenfunk.flatpakref</a><span class="button soon off">Bald verfügbar</span><span class="ver" data-version-of="https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref"></span></p>
-            <p class="ready">Öffne die Datei mit deinem Software-Center (zum Beispiel GNOME Software oder KDE Discover). Oder installiere im Terminal:</p>
+            <p class="ready">Am sichersten geht es im Terminal:</p>
             <pre class="ready"><code>flatpak install https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref</code></pre>
+            <p class="note ready">Der Knopf oben öffnet die Installation nur, wenn dein Software-Center Flatpak kann, zum Beispiel unter Fedora oder Pop!_OS. Ubuntu bringt Flatpak nicht mit: Dort öffnet sich die Datei im Texteditor. Nimm unter Ubuntu das Paket für Debian und Ubuntu weiter oben, oder richte Flatpak mit <code>sudo apt install flatpak</code> ein und nutze den Befehl.</p>
             <details class="fold ready">
               <summary>Nur die Paketquelle einrichten</summary>
               <pre><code>flatpak remote-add --if-not-exists wolkenfunk \
