@@ -81,6 +81,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.6.18" date="2026-12-01" type="development">
+      <description>
+        <p>Kompakte Ansicht: Statt der Ordnerleiste zeigt die Chatliste dort einklappbare Abschnitte: „Favoriten“, „KI-Agenten“, deine Ordner, „Gruppen“ und „Direktchats“. Ein eingeklappter Abschnitt zeigt weiter die Chats mit ungelesenen Nachrichten, mit laufendem Anruf und den offenen Chat, damit nichts untergeht.</p>
+        <p>Die Sprechblasen-Ansicht behält die Leiste mit den Ordnern. Für Android und iPhone ändert sich in dieser Version nichts.</p>
+      </description>
+    </release>
     <release version="0.6.17" date="2026-12-01" type="development">
       <description>
         <p>Chat-Ordner statt einklappbarer Abschnitte. Über der Chatliste steht jetzt eine Leiste mit Ordnern: „Alle Chats“, „Direktchats“, „Gruppen“ und deine bisherigen Kategorien. Jeder Ordner zeigt, wie viel in ihm ungelesen ist. Einklappen gibt es nicht mehr, damit keine Nachricht in einem zugeklappten Abschnitt untergeht.</p>
