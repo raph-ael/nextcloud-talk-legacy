@@ -141,12 +141,12 @@ fun RoundCheck(selected: Boolean) {
 
 /** Chip of a selected person: avatar 24, first name, ×. */
 @Composable
-fun PersonChip(sessions: SessionManager, user: UserView, onRemove: () -> Unit) {
+fun PersonChip(sessions: SessionManager, user: UserView, fill: Color = LocalTalkColors.current.chip, onRemove: () -> Unit) {
     val colors = LocalTalkColors.current
     Row(
         Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(colors.chip)
+            .background(fill)
             .clickable(onClick = onRemove)
             .semantics { contentDescription = "${user.name} entfernen" }
             .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
@@ -193,9 +193,19 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Search field in a rounded chip, like the room list's search. */
+/**
+ * Search field in a rounded chip, fixed above a list. It belongs to the header: with
+ * [scrolled] its strip turns grey with the top bar and the field takes the other colour.
+ */
 @Composable
-fun NameSearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = "Name suchen") {
+fun NameSearchField(
+    query: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Name suchen",
+    scrolled: Boolean = false,
+) {
+    val fill = barColor(scrolled, counter = true)
     TextField(
         value = query,
         onValueChange = onChange,
@@ -209,12 +219,12 @@ fun NameSearchField(query: String, onChange: (String) -> Unit, modifier: Modifie
         },
         shape = RoundedCornerShape(24.dp),
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = LocalTalkColors.current.chip,
-            unfocusedContainerColor = LocalTalkColors.current.chip,
+            focusedContainerColor = fill,
+            unfocusedContainerColor = fill,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
         ),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().background(barColor(scrolled)).padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 

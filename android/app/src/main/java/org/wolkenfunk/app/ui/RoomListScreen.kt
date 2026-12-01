@@ -47,7 +47,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.wolkenfunk.app.SessionManager
@@ -185,6 +185,10 @@ fun RoomListScreen(
     // docs/connection.md: spinner next to the title, „Keine Verbindung“ below it when offline.
     val hint = connectionHint(state)
     val listEmpty = sections.isEmpty() && query.isEmpty() && !emptyFolder
+    // Title bar, status bar and folder row turn grey together (docs/folders.md).
+    val scrolled = listState.scrolled()
+    // Their item only with something to show: an empty first item counts as scrolled past.
+    val recordings by sessions.recordings.collectAsStateWithLifecycle()
 
     Scaffold(
         floatingActionButton = {
@@ -197,7 +201,8 @@ fun RoomListScreen(
             }
         },
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                scrolled,
                 title = {
                     if (searching) {
                         // Not when coming back from a hit: the keyboard would cover the list.
@@ -264,6 +269,7 @@ fun RoomListScreen(
             FolderBar(
                 folders,
                 chosenId,
+                scrolled,
                 hasUnread = { id -> sessions.folderRooms(id, "", state.activeToken).any { s -> s.rooms.any { it.unreadMessages > 0 } } },
                 onPick = { id ->
                     onFolder(id)
@@ -286,7 +292,7 @@ fun RoomListScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                if (query.isEmpty()) item(key = "recordings", contentType = "recordings") {
+                if (query.isEmpty() && recordings.isNotEmpty()) item(key = "recordings", contentType = "recordings") {
                     RecordingBanners(sessions) { sessions.openRoom(it) }
                 }
                 for (section in sections) {

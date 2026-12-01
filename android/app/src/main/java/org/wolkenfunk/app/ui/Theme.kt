@@ -1,14 +1,29 @@
 package org.wolkenfunk.app.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -119,4 +134,50 @@ fun TalkTheme(dark: Boolean = isSystemInDarkTheme(), accent: String = DEFAULT_AC
     androidx.compose.runtime.CompositionLocalProvider(LocalTalkColors provides talk, LocalDarkTheme provides dark) {
         MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
     }
+}
+
+/**
+ * Colour of the header of a list page (docs/folders.md „Hintergrund der Leiste und der Kopf
+ * beim Scrollen“): the background colour while the list stands at its start, `chip` once it
+ * can scroll back, blended in 200 ms. Only the change counts, not every pixel. With [counter]
+ * the other one of the two, for what is filled inside the header (the chosen folder, a search field).
+ */
+@Composable
+fun barColor(scrolled: Boolean, counter: Boolean = false): Color {
+    val grey by animateFloatAsState(
+        if (scrolled) 1f else 0f,
+        if (rememberReduceMotion()) snap<Float>() else tween<Float>(200),
+        label = "bar",
+    )
+    val top = MaterialTheme.colorScheme.surface
+    val chip = LocalTalkColors.current.chip
+    return if (counter) lerp(chip, top, grey) else lerp(top, chip, grey)
+}
+
+/** Whether the list has left its start: what [barColor] and [ListTopBar] ask for. */
+@Composable
+fun LazyListState.scrolled(): Boolean = remember(this) { derivedStateOf { canScrollBackward } }.value
+
+@Composable
+fun ScrollState.scrolled(): Boolean = remember(this) { derivedStateOf { canScrollBackward } }.value
+
+/**
+ * Top bar of a list page in [barColor], status bar included. The library's bar follows a new
+ * colour with a spring of its own; so it stays clear and the colour lies behind it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ListTopBar(
+    scrolled: Boolean,
+    title: @Composable () -> Unit,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    TopAppBar(
+        title = title,
+        modifier = Modifier.background(barColor(scrolled)),
+        navigationIcon = navigationIcon,
+        actions = actions,
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+    )
 }

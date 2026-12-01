@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -48,11 +48,13 @@ import org.wolkenfunk.app.SessionState
 import org.wolkenfunk.app.UiState
 import org.wolkenfunk.app.ui.AccountRow
 import org.wolkenfunk.app.ui.Avatar
+import org.wolkenfunk.app.ui.ListTopBar
 import org.wolkenfunk.app.ui.ListType
 import org.wolkenfunk.app.ui.LocalAvatarAccount
 import org.wolkenfunk.app.ui.LocalTalkColors
 import org.wolkenfunk.app.ui.NameSearchField
 import org.wolkenfunk.app.ui.TalkIcons
+import org.wolkenfunk.app.ui.scrolled
 import uniffi.talk_ffi.RoomView
 
 /**
@@ -74,9 +76,13 @@ fun SharePicker(
     var query by rememberSaveable { mutableStateOf("") }
     val tick by sessions.roomsTick.collectAsState()
     BackHandler(onBack = onCancel)
+    // The header turns grey once the list has left its start, as on the app's list pages (docs/folders.md).
+    val list = rememberLazyListState()
+    val scrolled = list.scrolled()
     Scaffold(
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                scrolled,
                 navigationIcon = { IconButton(onClick = onCancel) { Icon(TalkIcons.Close, "Abbrechen") } },
                 title = { Text("Senden an", fontSize = 18.sp, modifier = Modifier.semantics { heading() }) },
             )
@@ -106,10 +112,10 @@ fun SharePicker(
                 SessionState.READY -> {
                     // Again with every room list of any account and every keystroke.
                     val rooms = remember(account, query, tick, state.roomsRev) { sessions.shareRooms(account, query) }
-                    NameSearchField(query, { query = it }, placeholder = "Suchen")
+                    NameSearchField(query, { query = it }, placeholder = "Suchen", scrolled = scrolled)
                     // The rows below draw the avatars of the chosen account.
                     CompositionLocalProvider(LocalAvatarAccount provides account) {
-                        LazyColumn(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxSize(), state = list) {
                             if (state.accounts.size >= 2) {
                                 items(state.accounts, key = { "a:${it.id}" }, contentType = { "account" }) { a ->
                                     AccountRow(sessions, a, active = a.id == account, locked = false) { onAccount(a.id) }

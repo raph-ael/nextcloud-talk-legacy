@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -57,7 +58,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -119,14 +119,18 @@ private fun chatCount(chats: Int) = if (chats == 1) "1 Chat" else "$chats Chats"
 fun FolderBar(
     folders: List<FolderView>,
     chosen: String,
+    /** The list below has left its start: the row is grey with the header, the chosen pill the other way round. */
+    scrolled: Boolean,
     hasUnread: (String) -> Boolean,
     onPick: (String) -> Unit,
     onMarkRead: (String) -> Unit,
     onSettings: (FolderView) -> Unit,
 ) {
+    val fill = barColor(scrolled, counter = true)
     Row(
         Modifier
             .fillMaxWidth()
+            .background(barColor(scrolled))
             .horizontalScroll(rememberScrollState())
             .selectableGroup()
             .padding(horizontal = 8.dp),
@@ -136,6 +140,7 @@ fun FolderBar(
                 FolderPill(
                     folder,
                     selected = folder.id == chosen,
+                    fill = if (folder.id == chosen) fill else Color.Transparent,
                     hasUnread = { hasUnread(folder.id) },
                     onPick = { onPick(folder.id) },
                     onMarkRead = { onMarkRead(folder.id) },
@@ -155,6 +160,7 @@ fun FolderBar(
 private fun FolderPill(
     folder: FolderView,
     selected: Boolean,
+    fill: Color,
     hasUnread: () -> Boolean,
     onPick: () -> Unit,
     onMarkRead: () -> Unit,
@@ -206,7 +212,7 @@ private fun FolderPill(
             Modifier
                 .heightIn(min = 36.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(if (selected) colors.chip else Color.Transparent)
+                .background(fill)
                 .indication(touch, LocalIndication.current)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -515,9 +521,11 @@ private fun FolderEditPage(sessions: SessionManager, folder: FolderView?, onBack
             }
         }
     }
+    val scroll = rememberScrollState()
     Scaffold(
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                scroll.scrolled(),
                 title = { Text("Ordner bearbeiten") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
                 actions = {
@@ -527,7 +535,7 @@ private fun FolderEditPage(sessions: SessionManager, folder: FolderView?, onBack
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(scroll)) {
             if (folder == null) return@Column
             OutlinedTextField(
                 value = name,
@@ -581,9 +589,12 @@ private fun ChatPicker(
     val rooms: List<RoomView> = remember(state.roomsRev, query) {
         sessions.folderRooms(FOLDER_ALL, query.trim(), null).flatMap { it.rooms }.filter { !it.isArchived }
     }
+    val list = rememberLazyListState()
+    val scrolled = list.scrolled()
     Scaffold(
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                scrolled,
                 title = { Text("Chats auswählen") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
             )
@@ -601,8 +612,8 @@ private fun ChatPicker(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            NameSearchField(query, { query = it }, placeholder = "Suchen")
-            LazyColumn(Modifier.fillMaxSize().imePadding()) {
+            NameSearchField(query, { query = it }, placeholder = "Suchen", scrolled = scrolled)
+            LazyColumn(Modifier.fillMaxSize().imePadding(), state = list) {
                 items(rooms, key = { it.token }) { room ->
                     val on = room.token in selected
                     Row(

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -47,7 +48,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -136,15 +136,17 @@ private fun GroupInfoMain(sessions: SessionManager, room: RoomView, onBack: () -
         }
     }
 
+    val listState = rememberLazyListState()
     Scaffold(
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                listState.scrolled(),
                 title = {},
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState) {
             item(key = "head") { GroupHeader(sessions, room, members?.size) { onOpen(InfoPage.Edit) } }
 
             item(key = "notify") {
@@ -560,9 +562,11 @@ private fun EditGroupPage(sessions: SessionManager, room: RoomView, onDone: () -
             if (ok) onDone()
         }
     }
+    val scroll = rememberScrollState()
     Scaffold(
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                scroll.scrolled(),
                 title = { Text("Gruppe bearbeiten") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.Filled.Close, "Abbrechen") } },
                 actions = {
@@ -573,7 +577,7 @@ private fun EditGroupPage(sessions: SessionManager, room: RoomView, onDone: () -
         },
     ) { padding ->
         Column(
-            Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(scroll).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(16.dp))

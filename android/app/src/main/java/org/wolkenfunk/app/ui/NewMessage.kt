@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,7 +32,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -116,17 +117,20 @@ private fun ContactsStep(sessions: SessionManager, onBack: () -> Unit, onNewGrou
     val search = rememberUserSearch(sessions, query)
     val canCreate = remember { sessions.canCreateGroups() }
     val scope = rememberCoroutineScope()
+    val list = rememberLazyListState()
+    val scrolled = list.scrolled()
     Scaffold(
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                scrolled,
                 title = { Text("Neue Nachricht") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            NameSearchField(query, { query = it })
-            LazyColumn(Modifier.fillMaxSize().imePadding()) {
+            NameSearchField(query, { query = it }, scrolled = scrolled)
+            LazyColumn(Modifier.fillMaxSize().imePadding(), state = list) {
                 if (canCreate && query.isEmpty()) {
                     item(key = "new-group") { AccentActionRow(TalkIcons.Group, "Neue Gruppe", onNewGroup) }
                 }
@@ -181,9 +185,12 @@ fun MemberPicker(
 ) {
     var query by remember { mutableStateOf("") }
     val search = rememberUserSearch(sessions, query, excludeToken)
+    val list = rememberLazyListState()
+    val scrolled = list.scrolled()
     Scaffold(
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                scrolled,
                 title = { Text(title) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
             )
@@ -201,17 +208,19 @@ fun MemberPicker(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            NameSearchField(query, { query = it })
+            NameSearchField(query, { query = it }, scrolled = scrolled)
             if (selected.isNotEmpty()) {
+                // The chosen people stay above the list too: part of the header.
+                val fill = barColor(scrolled, counter = true)
                 FlowRow(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    Modifier.fillMaxWidth().background(barColor(scrolled)).padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    selected.forEach { u -> PersonChip(sessions, u) { selected.remove(u) } }
+                    selected.forEach { u -> PersonChip(sessions, u, fill) { selected.remove(u) } }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize().imePadding()) {
+            LazyColumn(Modifier.fillMaxSize().imePadding(), state = list) {
                 userResults(search) { user ->
                     val isSelected = selected.any { it.id == user.id }
                     PersonRow(
@@ -263,9 +272,11 @@ private fun NameStep(
             }
         }
     }
+    val list = rememberLazyListState()
     Scaffold(
         topBar = {
-            TopAppBar(
+            ListTopBar(
+                list.scrolled(),
                 title = { Text("Gruppe benennen") },
                 navigationIcon = {
                     IconButton(onClick = { if (!busy) onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
@@ -284,7 +295,7 @@ private fun NameStep(
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding()) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding(), state = list) {
             item(key = "photo") {
                 Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     GroupPhotoButton(photo?.preview, { EmptyGroupPhoto() }) { if (!busy) pick() }
