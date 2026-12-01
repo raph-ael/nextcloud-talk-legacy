@@ -232,7 +232,8 @@ sudo apt update &amp;&amp; sudo apt install wolkenfunk</code></pre>
           <div class="variant" data-pkg="https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref">
             <h3>Flatpak</h3>
             <p>Für alle Distributionen mit Flatpak, 64-Bit (x86_64). Wolkenfunk kommt aus unserer eigenen Flatpak-Paketquelle, nicht von Flathub. Updates laufen über Flatpak: mit <code>flatpak update</code> oder im Software-Center.</p>
-            <p class="dl-act"><a class="button ready" href="https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>wolkenfunk.flatpakref</a><span class="button soon off">Bald verfügbar</span><span class="ver" data-version-of="https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref"></span></p>
+            <p class="dl-act"><span class="button soon off">Bald verfügbar</span><span class="ver" data-version-of="https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref"></span></p>
+            <p class="ready">Installiere es mit einem Befehl im Terminal:</p>
             <pre class="ready"><code>flatpak install https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref</code></pre>
             <details class="fold ready">
               <summary>Nur die Paketquelle einrichten</summary>
@@ -242,7 +243,7 @@ flatpak install wolkenfunk org.wolkenfunk.Wolkenfunk</code></pre>
             </details>
             <details class="fold">
               <summary>Signatur und Laufzeitumgebung</summary>
-              <p>Die Paketquelle ist mit demselben Schlüssel signiert wie die für Debian und Ubuntu: <code class="fpr">F980 BE28 D9EA 63A0 7A86 6E13 3641 FF50 244C 4126</code> (<a href="https://pkg.wolkenfunk.org/apt/wolkenfunk.asc">öffentlicher Schlüssel</a>). Er steckt in der Datei <code>wolkenfunk.flatpakref</code>, Flatpak prüft damit jede Version.</p>
+              <p>Die Paketquelle ist mit demselben Schlüssel signiert wie die für Debian und Ubuntu: <code class="fpr">F980 BE28 D9EA 63A0 7A86 6E13 3641 FF50 244C 4126</code> (<a href="https://pkg.wolkenfunk.org/apt/wolkenfunk.asc">öffentlicher Schlüssel</a>). Er steckt in der Datei <a href="https://pkg.wolkenfunk.org/flatpak/wolkenfunk.flatpakref">wolkenfunk.flatpakref</a>, Flatpak prüft damit jede Version.</p>
               <p>Die Laufzeitumgebung (Freedesktop Platform) holt Flatpak von Flathub. Fehlt Flathub als Quelle, bietet Flatpak beim Installieren an, sie einzurichten.</p>
               <p class="ready" data-pkg="https://pkg.wolkenfunk.org/flatpak/SHA256SUMS">Prüfsummen: <a href="https://pkg.wolkenfunk.org/flatpak/SHA256SUMS">SHA256SUMS</a></p>
             </details>
