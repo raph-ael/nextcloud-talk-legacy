@@ -19,7 +19,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="website/public/screenshots/desktop-ungelesen-dunkel.webp">
-  <img src="website/public/screenshots/desktop-ungelesen-hell.webp" width="820" alt="Wolkenfunk am Computer: links die Chatliste mit Kategorien, rechts ein Gruppenchat mit Ungelesen-Linie">
+  <img src="website/public/screenshots/desktop-ungelesen-hell.webp" width="820" alt="Wolkenfunk am Computer: links die Chatliste mit der Ordnerleiste, rechts ein Gruppenchat mit Ungelesen-Linie">
 </picture>
 
 </div>
@@ -131,7 +131,7 @@ Prüfsummen: [SHA256SUMS](https://pkg.wolkenfunk.org/android/SHA256SUMS)
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="website/public/screenshots/android-chats-dunkel.webp">
-    <img src="website/public/screenshots/android-chats-hell.webp" width="250" alt="Android: Chatliste mit den Kategorien Favoriten, Familie &amp; Freunde und Arbeit">
+    <img src="website/public/screenshots/android-chats-hell.webp" width="250" alt="Android: Chatliste mit der Ordnerleiste darüber: Alle Chats, Direktchats, Gruppen">
   </picture>
   &nbsp;&nbsp;
   <picture>
