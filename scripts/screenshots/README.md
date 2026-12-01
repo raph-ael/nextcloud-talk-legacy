@@ -30,7 +30,7 @@ Dazu kommen Szenen nur für den Desktop:
 
 | Name | Inhalt |
 |---|---|
-| `kompakt` | Die kompakte Ansicht, „Team Website“ offen |
+| `kompakt` | Die kompakte Ansicht, „Team Website“ offen. Statt der Ordner-Leiste zeigt die Liste die Abschnitte „Favoriten“, „Familie & Freunde“, „Arbeit“, „Gruppen“ und „Direktchats“, alle offen. |
 | `konten` | Zwei Konten auf zwei Servern, das Kontomenü offen, mit Zahl am zweiten Konto und am eigenen Avatar |
 
 Jede Szene gibt es `hell` und `dunkel`.
