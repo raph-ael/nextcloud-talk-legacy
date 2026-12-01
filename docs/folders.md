@@ -135,6 +135,14 @@ Alle geben `null` oder einen deutschen Fehlertext zurück; den zeigt ihr als Toa
 | Gemerkt wird nichts | Nach dem App-Start und nach einem Kontowechsel ist „Alle Chats“ gewählt. Die Wahl steht nur im Arbeitsspeicher. Android hält sie im gesicherten Zustand der Ansicht: Sie übersteht Drehen, Design-Wechsel und einen vom System im Hintergrund beendeten Prozess, nicht aber das Beenden der App. |
 | Gewählter Ordner verschwindet | „Alle Chats“ wählen (gelöscht, ausgeschaltet, kein Agent mehr). |
 
+**Hintergrund der Leiste und der Kopf beim Scrollen.** Kopf und Leiste wirken als eine Fläche; zwischen ihnen gibt es keine Linie und keinen Schatten.
+| Plattform | Regel |
+|---|---|
+| Android | Steht die Liste am Anfang, haben Titelleiste, Statusleiste und Ordnerleiste die Hintergrundfarbe. Kann die Liste nach oben scrollen, bekommen alle drei zusammen die Farbe `chip`, überblendet in 200 ms; es zählt nur der Wechsel, nicht jeder Pixel. Die gewählte Pille trägt die Gegenfarbe (oben `chip`, gescrollt die Hintergrundfarbe) und blendet mit. Bei reduzierter Bewegung ohne Überblenden. Der Kopf verhält sich auf allen Listen-Seiten so (Einstellungen, Chat-Ordner, Neue Nachricht, Gruppeninfo), nicht im Chat und nicht in der Medien-Vorschau. |
+| iOS ab 26 | Die Leiste hat keinen Hintergrund über die Breite. Die Pillen liegen zusammen in einer Glas-Kapsel (außen 16 pt seitlich, 4 pt oben, 8 pt unten) und laufen bei vielen Ordnern in ihr. Die Leiste gehört zum oberen Rand der Liste: Der weiche Verlauf des Kopfs reicht bis unter sie. Die gewählte Pille hat eine durchscheinende Füllung. |
+| iOS 17 und 18 | Deckende Leiste in der Hintergrundfarbe unter dem Kopf, Pillen frei. |
+| Desktop | Die Leiste steht in der Seitenleiste und hat deren Fläche. |
+
 **Zeichen am Ordner**, in dieser Reihenfolge und nur bei Bedarf. Es sind die Teile der Chat-Zeile, ohne neue Farben oder Größen:
 | Zeichen | Wann |
 |---|---|
@@ -266,6 +274,8 @@ Im Wortlaut der Apps gibt es „Kategorie“ nicht mehr, es heißt überall „O
 | Leiste erst nach dem ersten eigenen Ordner | Leiste von Anfang an, weil „Direktchats“ und „Gruppen“ an sind | Entspricht der bisherigen Trennung der Liste. |
 | Angepinnte Chats stehen oben | Favoriten stehen oben | Talk kennt nur Favoriten. |
 | Die Suche lässt die Leiste stehen | Die Leiste ist während der Suche ausgeblendet | Die Suche geht über alle Chats; ein gewählter Ordner darüber würde täuschen. |
+| iOS vor 26: Kapsel mit Schatten, daneben scheinen die Zeilen durch | iOS 17 und 18: deckende Leiste | Dort ist der Kopf beim Scrollen deckend; durchscheinende Zeilen neben der Kapsel wirken wie ein Fehler. |
+| Android: eigene Grautöne für den gescrollten Kopf | Die vorhandene Farbe `chip` | Keine neuen Farben. |
 
 ## Test
 
