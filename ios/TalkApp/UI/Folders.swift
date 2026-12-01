@@ -14,23 +14,50 @@ struct FolderBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The search is open, even before anything is typed: no row (docs/folders.md).
     @Environment(\.isSearching) private var isSearching
+    /// Width of the chips with their padding, for the capsule (iOS 26).
+    @State private var chipsWidth: CGFloat = 0
 
     /// Folded away, not removed, and without animation: a row put back while the search
     /// closes stayed invisible on the iPhone (iOS 26), though it still took taps.
+    /// Cut off only while folded: else the shadow of the glass would end in an edge.
     var body: some View {
         row
             .frame(height: isSearching ? 0 : nil, alignment: .top)
-            .clipped()
+            .clipShape(Rectangle().inset(by: isSearching ? 0 : -40))
             .opacity(isSearching ? 0 : 1)
             .allowsHitTesting(!isSearching)
             .accessibilityHidden(isSearching)
             .animation(nil, value: isSearching)
     }
 
-    private var row: some View {
+    @ViewBuilder private var row: some View {
+        if #available(iOS 26, *) {
+            // docs/folders.md: no background across the width; the folders lie in a glass
+            // capsule as wide as they are, at most as wide as the room, and run inside it.
+            chips(spacing: 0, padding: 4)
+                .frame(maxWidth: chipsWidth > 0 ? chipsWidth : nil)
+                .clipShape(.capsule)
+                .glassEffect(.regular, in: .capsule)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("folder-bar")
+        } else {
+            chips(spacing: 8, padding: nil)
+                // Only behind the row: a plain background would reach up under the navigation
+                // bar and cover the large title.
+                .background(Talk.background, ignoresSafeAreaEdges: [])
+                .accessibilityIdentifier("folder-bar")
+        }
+    }
+
+    /// The chips in a row that runs sideways; the chosen one is brought into the middle.
+    /// `padding` nil: the free chips from iOS 17 and 18.
+    private func chips(spacing: CGFloat, padding: CGFloat?) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: spacing) {
                     ForEach(folders, id: \.id) { f in
                         FolderChip(store: store, folder: f, selected: f.id == store.folder) {
                             if store.folder != f.id { store.folder = f.id }
@@ -39,9 +66,11 @@ struct FolderBar: View {
                         .id(f.id)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
+                .padding(.horizontal, padding ?? 16)
+                .padding(.vertical, padding ?? 6)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chipsWidth = $0 }
             }
+            .scrollBounceBehavior(padding == nil ? .automatic : .basedOnSize, axes: .horizontal)
             .onChange(of: store.folder, initial: true) { _, id in
                 if reduceMotion {
                     proxy.scrollTo(id, anchor: .center)
@@ -50,10 +79,6 @@ struct FolderBar: View {
                 }
             }
         }
-        // Only behind the row: a plain background would reach up under the navigation bar
-        // and cover the large title.
-        .background(Talk.background, ignoresSafeAreaEdges: [])
-        .accessibilityIdentifier("folder-bar")
     }
 }
 
@@ -85,7 +110,7 @@ private struct FolderChip: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 36)
-            .background(selected ? Talk.chip : Color.clear, in: Capsule())
+            .background(selected ? Self.fill : Color.clear, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -94,6 +119,12 @@ private struct FolderChip: View {
         .accessibilityLabel(Self.label(folder))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("folder:\(folder.name)")
+    }
+
+    /// The chosen chip: see-through on the glass capsule (iOS 26), else the chip colour.
+    private static var fill: Color {
+        if #available(iOS 26, *) { return Color(.secondarySystemFill) }
+        return Talk.chip
     }
 
     /// "Arbeit, Ordner, 7 ungelesene Nachrichten, Erwähnung, laufender Anruf".

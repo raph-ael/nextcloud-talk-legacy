@@ -77,7 +77,7 @@ struct RoomListView: View {
             .background(Talk.background)
             // The row of folders: fixed below the search field, gone with only one folder.
             // While searching it folds itself away (a text is only typed into an open search).
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .topBar {
                 if folders.count > 1 {
                     FolderBar(store: store, folders: folders) { toTop(proxy) }
                 }
@@ -98,11 +98,17 @@ struct RoomListView: View {
             }
         }
         .navigationTitle("Chats")
+        .navigationBarTitleDisplayMode(titleMode)
         .toolbar {
-            // docs/connection.md: the state as a line under the large title, always there so
-            // the title does not move. An empty list still loading has its own spinner instead.
-            ToolbarItem(placement: connectionPlacement) {
-                connectionIndicator(hidden: store.rooms.isEmpty && query.isEmpty && store.connection == .connecting)
+            // docs/connection.md: the state beside and under the title. An empty list still
+            // loading has its own spinner instead.
+            ToolbarItem(placement: .principal) {
+                let hidden = store.rooms.isEmpty && query.isEmpty && store.connection == .connecting
+                if #available(iOS 26.0, *) {
+                    titleWithConnection(hidden: hidden)
+                } else {
+                    connectionIndicator(hidden: hidden)
+                }
             }
             ToolbarItem(placement: .topBarLeading) { ownAvatar }
             ToolbarItem(placement: .topBarTrailing) {
@@ -190,15 +196,40 @@ struct RoomListView: View {
         }
     }
 
-    /// Under the large title from iOS 26 on (there a `.principal` item is not shown with it).
-    private var connectionPlacement: ToolbarItemPlacement {
-        if #available(iOS 26.0, *) { return .largeSubtitle }
-        return .principal
+    /// A small title from iOS 26 on, as the row of folders belongs to the top edge of the
+    /// list and its soft edge would pale a large one.
+    private var titleMode: NavigationBarItem.TitleDisplayMode {
+        if #available(iOS 26.0, *) { return .inline }
+        return .automatic
     }
 
-    private var underLargeTitle: Bool {
-        if #available(iOS 26.0, *) { return true }
-        return false
+    /// The small title (iOS 26): the spinner beside it while connecting, without moving it;
+    /// once offline the spinner and "Keine Verbindung" as a line under it.
+    private func titleWithConnection(hidden: Bool) -> some View {
+        let shown = hidden ? .online : store.connectionShown
+        return VStack(spacing: 0) {
+            Text("Chats")
+                .font(.system(size: 17, weight: .semibold))
+                .lineLimit(1)
+                .overlay(alignment: .trailing) {
+                    ConnectingSpinner()
+                        .offset(x: 22)
+                        .opacity(shown == .connecting ? 1 : 0)
+                        .accessibilityHidden(shown != .connecting)
+                }
+                .accessibilityAddTraits(.isHeader)
+            if shown == .offline {
+                HStack(spacing: 6) {
+                    ConnectingSpinner()
+                    Text("Keine Verbindung")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Talk.muted)
+                        .lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("connection-state")
+            }
+        }
     }
 
     /// Spinner while connecting, with "Keine Verbindung" once offline.
@@ -213,7 +244,7 @@ struct RoomListView: View {
                 }
             }
         }
-        .frame(maxWidth: underLargeTitle ? .infinity : nil, minHeight: 16, alignment: .leading)
+        .frame(minHeight: 16)
         .accessibilityElement(children: .combine)
         .accessibilityHidden(store.connectionShown == .online || hidden)
         .accessibilityIdentifier("connection-state")
@@ -368,5 +399,17 @@ private struct Badge: View {
             .frame(minWidth: 22, minHeight: 22)
             .background(quiet ? Talk.muted : Talk.accent, in: Capsule())
             .padding(.top, top)
+    }
+}
+
+private extension View {
+    /// A bar at the top of a list. From iOS 26 it belongs to the list's top edge, so the
+    /// soft edge of the head reaches under it (docs/folders.md); before, a plain inset.
+    @ViewBuilder func topBar<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        if #available(iOS 26, *) {
+            safeAreaBar(edge: .top, spacing: 0, content: content)
+        } else {
+            safeAreaInset(edge: .top, spacing: 0, content: content)
+        }
     }
 }
