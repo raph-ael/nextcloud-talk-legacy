@@ -10,8 +10,10 @@
 # a white backdrop (mac-matte.py cuts the window out). The Mac must be unlocked.
 #
 # Screenshots come from a small helper on the Mac that has the screen recording permission and
-# answers on a Unix socket (MACCTL_SOCK, default ~/.macctl.sock; GET /screenshot?scale=2,
+# answers on a Unix socket (MACCTL_SOCK, default ~/.macctl.sock; GET /screenshot?scale=N,
 # /move?x=&y=, /info). `screencapture` over SSH has no screen recording permission.
+# The screenshot is taken at the pixel density of the display (1 or 2 pixels per point): asked
+# for more, the helper does not scale up, it pads the picture with black.
 # MAC_HOST comes from the environment or from the .env file (WOLKENFUNK_ENV, default .env in the
 # repository root); MAC_DIR is the checkout on the Mac (default repos/wolkenfunk-desktop).
 set -euo pipefail
@@ -45,7 +47,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-macctl /info | grep -q '"screenRecording" : true' || { echo "screenshot helper on the Mac not ready" >&2; exit 1; }
+INFO="$(macctl /info)"
+grep -q '"screenRecording" : true' <<<"$INFO" || { echo "screenshot helper on the Mac not ready" >&2; exit 1; }
+# Pixels per point and width in points of the display.
+read -r SCALE POINTS < <(node -pe 'const i = JSON.parse(require("fs").readFileSync(0)); [i.displays[0].scale, i.points.w].join(" ")' <<<"$INFO")
 if ssh "$MAC_HOST" "curl -sS --unix-socket $SOCK http://m/windows" | grep -q '"owner" : "loginwindow"'; then
   echo "the Mac is locked" >&2; exit 1
 fi
@@ -82,9 +87,9 @@ for scene in "${SCENES[@]}"; do
     drive ready
     read -r BX BY BW BH < <(drive bounds | node -pe 'const b = JSON.parse(require("fs").readFileSync(0)); [b.x, b.y, b.width, b.height].join(" ")')
     [ "$BW $BH" = "$W $H" ] || { echo "window is ${BW}x$BH, not ${W}x$H" >&2; exit 1; }
-    drive backdrop '#000000'; sleep 0.7; macctl "/screenshot?scale=2" > "$RAW/black.png"
-    drive backdrop '#ffffff'; sleep 0.7; macctl "/screenshot?scale=2" > "$RAW/white.png"
-    python3 "$HERE/mac-matte.py" "$RAW/black.png" "$RAW/white.png" "$BX" "$BY" "$BW" "$BH" "$OUT/mac-$scene-$name.webp"
+    drive backdrop '#000000'; sleep 0.7; macctl "/screenshot?scale=$SCALE" > "$RAW/black.png"
+    drive backdrop '#ffffff'; sleep 0.7; macctl "/screenshot?scale=$SCALE" > "$RAW/white.png"
+    python3 "$HERE/mac-matte.py" "$RAW/black.png" "$RAW/white.png" "$BX" "$BY" "$BW" "$BH" "$OUT/mac-$scene-$name.webp" "$POINTS"
   done
 done
 drive finish
