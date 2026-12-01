@@ -95,6 +95,7 @@ interface NativeSession {
   toggleSection(id: string): void
   setFolderEnabled(id: string, on: boolean): string | null
   markFolderRead(id: string): Promise<string | null>
+  markSectionRead(id: string): Promise<string | null>
   sortOrder(): string
   setSortOrder(order: string): Promise<string | null>
   foldersSupported(): boolean
@@ -1620,6 +1621,7 @@ function registerIpc(): void {
   handle('talk:toggleSection', (r, id: string) => r?.session.toggleSection(id))
   handle('talk:setFolderEnabled', (r, id: string, on: boolean) => (r ? r.session.setFolderEnabled(id, on === true) : NOT_SIGNED_IN))
   handle('talk:markFolderRead', (r, id: string) => (r ? r.session.markFolderRead(id) : NOT_SIGNED_IN))
+  handle('talk:markSectionRead', (r, id: string) => (r ? r.session.markSectionRead(id) : NOT_SIGNED_IN))
   handle('talk:sortOrder', (r) => r?.session.sortOrder() ?? 'activity')
   handle('talk:setSortOrder', (r, order: string) => (r ? r.session.setSortOrder(order) : NOT_SIGNED_IN))
   handle('talk:foldersSupported', (r) => r?.session.foldersSupported() ?? false)

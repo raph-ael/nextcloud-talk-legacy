@@ -209,7 +209,7 @@ In der kompakten Ansicht (docs/compact-view.md) gibt es keine Leiste. Die Ordner
 
 ### `room_sections(query, active_token)` → `SectionView[]`
 
-`SectionView` hat hier zusätzlich `collapsed` und `total` (alle Chats des Abschnitts). `folder_rooms` liefert beide auch, dort ist `collapsed` immer `false`.
+`SectionView` hat hier zusätzlich `collapsed`, `total` (alle Chats des Abschnitts) und `hasUnread` (ein Chat des Abschnitts hat Ungelesenes, auch einer auf „Aus“ und auch einer, den der eingeklappte Abschnitt nicht zeigt). `folder_rooms` liefert die drei auch, dort ist `collapsed` immer `false`.
 
 **Die Abschnitte**, in dieser Reihenfolge:
 | Abschnitt | `id` | Inhalt |
@@ -243,17 +243,21 @@ Der Kopf trägt deshalb keinen Zähler. Bis 0.6.16 war ein eingeklappter Abschni
 
 Klappt den Abschnitt ein oder aus und sendet `RoomsChanged`. Der Zustand gilt nur auf diesem Gerät und Konto (Cache-Meta `sections_collapsed`). Am Server ändert sich nichts: Die Handys haben keine Abschnitte, und der Wert `collapsed` am Server gehört Talk im Browser.
 
+### `mark_section_read(id)`
+
+„Alle als gelesen markieren“ am Kopf eines Abschnitts: nur die Chats, die in diesem Abschnitt stehen, auch die, die er eingeklappt nicht zeigt. Anders als `mark_folder_read` lässt es aus, was weiter oben steht: Eine Gruppe unter „Favoriten“ gehört nicht zum Abschnitt „Gruppen“. Rückgabe wie bei `mark_folder_read`.
+
 ### Darstellung
 
 | Punkt | Regel |
 |---|---|
 | Leiste | fehlt in der kompakten Ansicht. |
 | Kopf | Titel und Pfeil, im Stil der Titel in der Liste. Der ganze Kopf ist ein Knopf (`aria-expanded`) und ruft `toggle_section(id)`. Kein Zähler. |
-| Menü am Kopf | Rechtsklick und Kontextmenü-Taste öffnen das Menü des Ordners mit derselben id (oben „Menü eines Ordners“). „Favoriten“ und „Chats“ haben kein Menü. |
+| Menü am Kopf | Rechtsklick und Kontextmenü-Taste öffnen das Menü des Ordners mit derselben id (oben „Menü eines Ordners“). „Alle als gelesen markieren“ erscheint bei `hasUnread` und ruft `mark_section_read(id)`: Es geht um die Chats des Abschnitts, nicht um den ganzen Ordner. „Favoriten“ und „Chats“ haben kein Menü. |
 | Chat-Menü | „Aus Ordner entfernen“ erscheint an einer Zeile im Abschnitt eines eigenen Ordners und nimmt den Chat aus diesem Ordner. |
 | Wechsel der Ansicht | Die Liste lädt neu. Nach dem Wechsel zu „Sprechblasen“ ist „Alle Chats“ gewählt. Beim Ein- und Ausklappen springt die Liste nicht nach oben. |
 | Aktualität | `room_sections` neu aufrufen bei `RoomsChanged` und wenn sich der Suchtext oder der offene Chat ändert. |
-| Label für Bildschirmleser | Name, bei einem eigenen Ordner „Ordner“; eingeklappt dazu „eingeklappt“ und „N von M Chats sichtbar“. |
+| Label für Bildschirmleser | Name, bei einem eigenen Ordner „Ordner“; eingeklappt dazu „eingeklappt“ und „N von M Chats sichtbar“ (bei einem Chat „0 von 1 Chat sichtbar“). |
 
 ## KI-Agenten
 

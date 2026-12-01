@@ -154,6 +154,9 @@ pub struct SectionView {
     pub collapsed: bool,
     /// All chats of the part, also the ones a collapsed section does not show.
     pub total: u32,
+    /// A chat of the part has unread messages, also one on "Aus" and one a collapsed
+    /// section does not show: offer "Alle als gelesen markieren" (`mark_section_read`).
+    pub has_unread: bool,
 }
 
 /// Which action failed, for [`folder_error_text`].
@@ -238,6 +241,24 @@ impl Engine {
         let rooms = self.rooms();
         let f = self.folders.lock().unwrap();
         build_sections(rooms, &f.custom(), &f.builtin, &f.collapsed, query, active_token, f.alphabetical)
+    }
+
+    /// "Alle als gelesen markieren" at the head of a section of the compact view: the
+    /// chats that stand in that section, also the ones it does not show while collapsed.
+    /// Unlike `mark_folder_read` it leaves out what stands in a section further up (a
+    /// favourite group is not under "Gruppen"). One chat after the other; stops at the
+    /// first that fails.
+    pub async fn mark_section_read(&self, id: &str) -> Result<()> {
+        let tokens: Vec<String> = {
+            let rooms = self.rooms();
+            let f = self.folders.lock().unwrap();
+            let all = build_sections(rooms, &f.custom(), &f.builtin, &[], "", None, f.alphabetical);
+            all.into_iter().filter(|s| s.id == id).flat_map(|s| s.rooms).filter(|r| r.unread_messages > 0).map(|r| r.token).collect()
+        };
+        for token in tokens {
+            self.mark_room_read(&token).await?;
+        }
+        Ok(())
     }
 
     /// Opens or closes a section of the compact view. Only on this device and account;
@@ -562,6 +583,7 @@ pub(crate) fn build_rooms(
         id: id.into(),
         title: title.into(),
         total: rooms.len() as u32,
+        has_unread: rooms.iter().any(|r| r.unread_messages > 0),
         rooms,
         collapsed: false,
     };
@@ -638,12 +660,13 @@ pub(crate) fn build_sections(
     all.into_iter()
         .map(|(id, title, mut rooms)| {
             let total = rooms.len() as u32;
+            let has_unread = rooms.iter().any(|r| r.unread_messages > 0);
             let closed = !alone && collapsed.contains(&id);
             if closed {
                 // Nothing goes under: what is new, what rings and what is open stays.
                 rooms.retain(|r| (r.unread_messages > 0 && r.notification_level != 3) || r.has_call || active == Some(r.token.as_str()));
             }
-            SectionView { id, title: if alone { String::new() } else { title }, rooms, collapsed: closed, total }
+            SectionView { id, title: if alone { String::new() } else { title }, rooms, collapsed: closed, total, has_unread }
         })
         .collect()
 }
@@ -873,8 +896,14 @@ mod tests {
         let rooms = vec![unread, muted, call, typed("open", 2, false), typed("quiet", 2, false), typed("d", 1, false)];
         let s = sections(&rooms, &no_choice(), &["groups"], Some("open"));
         assert_eq!(parts(&s), [("groups", "Gruppen", vec!["new", "call", "open"]), ("direct", "Direktchats", vec!["d"])]);
-        assert_eq!((s[0].collapsed, s[0].total), (true, 5));
-        assert_eq!((s[1].collapsed, s[1].total), (false, 1));
+        assert_eq!((s[0].collapsed, s[0].total, s[0].has_unread), (true, 5, true));
+        assert_eq!((s[1].collapsed, s[1].total, s[1].has_unread), (false, 1, false));
+        // A chat on "Aus" is not shown, but "Alle als gelesen markieren" is offered for it.
+        let mut muted = typed("off", 2, false);
+        muted.unread_messages = 1;
+        muted.notification_level = 3;
+        let s = sections(&[muted, typed("d", 1, false)], &no_choice(), &["groups"], None);
+        assert_eq!((tokens(&s[0]), s[0].has_unread), (vec![], true));
         // Nothing new and nothing open: only the head is left.
         let s = sections(&[typed("g", 2, false), typed("d", 1, false)], &no_choice(), &["groups"], None);
         assert_eq!(parts(&s), [("groups", "Gruppen", vec![]), ("direct", "Direktchats", vec!["d"])]);

@@ -476,6 +476,13 @@ impl TalkSession {
         self.engine.toggle_section(&id)
     }
 
+    /// "Alle als gelesen markieren" at the head of a section of the compact view: only
+    /// the chats that stand in that section.
+    #[napi]
+    pub async fn mark_section_read(&self, id: String) -> Option<String> {
+        folder_err(self.engine.mark_section_read(&id).await, core::FolderOp::MarkRead)
+    }
+
     /// Puts a folder that fills itself into the row or takes it out (this device only).
     #[napi]
     pub fn set_folder_enabled(&self, id: String, on: bool) -> Option<String> {

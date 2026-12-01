@@ -68,8 +68,14 @@ export function Sidebar() {
   // folders are sections of the list.
   const compact = useAppearance().layout === 'compact'
   const [chatMenu, setChatMenu] = useState<{ token: string; section: string; x: number; y: number } | null>(null)
-  const [folderMenu, setFolderMenu] = useState<{ folder: FolderView; x: number; y: number; unread: boolean } | null>(null)
+  const [folderMenu, setFolderMenu] = useState<{ folder: FolderView; x: number; y: number; unread: boolean; section?: string } | null>(null)
   const now = useNow(30_000)
+  // The menu at the head of a section (compact view): „Alle als gelesen markieren“ is about
+  // the chats that stand in the section, not about the whole folder behind it.
+  const onSectionMenu = useCallback(
+    (section: SectionView, f: FolderView, x: number, y: number) => setFolderMenu({ folder: f, x, y, unread: section.hasUnread, section: section.id }),
+    [],
+  )
 
   // Known after the first room list: ask again when the chat menu opens.
   useEffect(() => {
@@ -258,7 +264,7 @@ export function Sidebar() {
               {/* A search and „Archiviert“ keep plain titles; nothing is collapsed there. */}
               {section.title &&
                 (compact && browsing && section.id !== 'archived' ? (
-                  <SectionHeader section={section} folder={folders.find((f) => f.id === section.id)} onMenu={onFolderMenu} />
+                  <SectionHeader section={section} folder={folders.find((f) => f.id === section.id)} onMenu={onSectionMenu} />
                 ) : (
                   <h3 className="list-section">{section.title}</h3>
                 ))}
@@ -529,12 +535,15 @@ function FolderMenu({
   x,
   y,
   unread,
+  section,
   onClose,
 }: {
   folder: FolderView
   x: number
   y: number
   unread: boolean
+  /** Opened at the head of this section (compact view): only its chats are marked as read. */
+  section?: string
   onClose: () => void
 }) {
   const [open, setOpen] = useState(true)
@@ -551,8 +560,7 @@ function FolderMenu({
     items.push({
       label: 'Alle als gelesen markieren',
       onSelect: () =>
-        void window.talk
-          .markFolderRead(folder.id)
+        void (section ? window.talk.markSectionRead(section) : window.talk.markFolderRead(folder.id))
           .catch(() => 'Keine Verbindung')
           .then((e) => e && toast(e)),
     })
@@ -578,7 +586,7 @@ function SectionHeader({
 }: {
   section: SectionView
   folder: FolderView | undefined
-  onMenu: (folder: FolderView, x: number, y: number) => void
+  onMenu: (section: SectionView, folder: FolderView, x: number, y: number) => void
 }) {
   const label = [
     section.title,
@@ -592,7 +600,7 @@ function SectionHeader({
   const menuBelow = (el: HTMLElement) => {
     if (!folder) return
     const r = el.getBoundingClientRect()
-    onMenu(folder, r.left + 14, r.bottom)
+    onMenu(section, folder, r.left + 14, r.bottom)
   }
   return (
     <h3 className="list-section section-head">
@@ -606,7 +614,7 @@ function SectionHeader({
           e.preventDefault()
           // The context-menu key also ends up here (without a pointer position).
           if (e.clientX === 0 && e.clientY === 0) menuBelow(e.currentTarget)
-          else if (folder) onMenu(folder, e.clientX, e.clientY)
+          else if (folder) onMenu(section, folder, e.clientX, e.clientY)
         }}
         onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
           if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {

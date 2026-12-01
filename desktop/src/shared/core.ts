@@ -238,6 +238,8 @@ export interface SectionView {
   collapsed: boolean
   /** All chats of the part, also the ones a collapsed section leaves out. */
   total: number
+  /** A chat of the part has something unread, also one on „Aus“ and one a collapsed section leaves out. */
+  hasUnread: boolean
 }
 
 /** „Sortierung“ of the chats in every folder (docs/folders.md). */
@@ -793,6 +795,8 @@ export interface TalkApi {
   setFolderEnabled(id: string, on: boolean): Promise<string | null>
   /** „Alle als gelesen markieren“ in the menu of a folder. */
   markFolderRead(id: string): Promise<string | null>
+  /** „Alle als gelesen markieren“ at the head of a section of the compact view: only the chats that stand in it. */
+  markSectionRead(id: string): Promise<string | null>
   /** „Sortierung“ of the account shown; read again on `roomsChanged`. */
   sortOrder(): Promise<SortOrder>
   /** Saved on the server where it knows the setting; resolves to a German error or null. */

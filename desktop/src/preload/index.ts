@@ -83,6 +83,7 @@ const api: TalkApi = {
   toggleSection: (id) => call('talk:toggleSection', id),
   setFolderEnabled: (id, on) => call('talk:setFolderEnabled', id, on),
   markFolderRead: (id) => call('talk:markFolderRead', id),
+  markSectionRead: (id) => call('talk:markSectionRead', id),
   sortOrder: () => call('talk:sortOrder'),
   setSortOrder: (order) => call('talk:setSortOrder', order),
   foldersSupported: () => call('talk:foldersSupported'),
