@@ -716,7 +716,8 @@ body.resizing {
   visibility: hidden;
   font-weight: 600;
 }
-.folder-tab.on .folder-name {
+/* The weight goes on the text, not on the grid: `ch` follows the weight, and the widest name would grow. */
+.folder-tab.on .folder-name > span {
   font-weight: 600;
 }
 .folder-indicators {
