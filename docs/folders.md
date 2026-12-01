@@ -2,11 +2,13 @@
 
 Über der Chatliste steht eine Leiste mit Ordnern. Jeder Ordner zeigt eine Auswahl der Chats und trägt einen Zähler für das, was darin neu ist. „Alle Chats“ zeigt immer alles. In der Liste lässt sich nichts einklappen.
 
+**Eine Ausnahme:** Die kompakte Ansicht am Desktop hat keine Leiste. Dort stehen die Ordner als einklappbare Abschnitte untereinander in der Liste (unten „Kompakte Ansicht am Desktop“).
+
 Das Vorbild ist Signal (Android, iOS, Desktop). Wir haben das Verhalten nachgebaut, keinen Code übernommen. Wo wir abweichen, steht unten unter „Unterschiede zu Signal“.
 
 **Warum:** Bis 0.6.16 hatte die Liste einklappbare Abschnitte. Ein eingeklappter Abschnitt war leer und zeigte nur eine Zahl im Kopf; so gingen Nachrichten unter. Der Zustand der Kategorien lag zudem auf dem Server und galt damit auf allen Geräten.
 
-**Wer was kann:** Alle Plattformen zeigen die Leiste, haben die Menüs und die Seite „Chat-Ordner“.
+**Wer was kann:** Alle Plattformen zeigen die Leiste, haben die Menüs und die Seite „Chat-Ordner“. Die Abschnitte der kompakten Ansicht gibt es nur am Desktop.
 
 ## Die Ordner
 
@@ -201,6 +203,58 @@ Oben ein Satz: „Ordne deine Chats in Ordner und wechsle über der Chatliste zw
 - Das Menü eines Ordners ist auch ohne langen Druck erreichbar (Aktionen des Bildschirmlesers, am Desktop die Kontextmenü-Taste).
 - Die Titel in der Liste sind Überschriften.
 
+## Kompakte Ansicht am Desktop: Abschnitte statt der Leiste
+
+In der kompakten Ansicht (docs/compact-view.md) gibt es keine Leiste. Die Ordner stehen als Abschnitte untereinander in einer Liste, und jeder Abschnitt lässt sich einklappen. Das passt zum Muster der Team-Messenger, dem die kompakte Ansicht folgt. Die Sprechblasen-Ansicht, Android und iOS behalten die Leiste; in den Bindungen für Android und iOS gibt es die beiden Aufrufe nicht.
+
+### `room_sections(query, active_token)` → `SectionView[]`
+
+`SectionView` hat hier zusätzlich `collapsed` und `total` (alle Chats des Abschnitts). `folder_rooms` liefert beide auch, dort ist `collapsed` immer `false`.
+
+**Die Abschnitte**, in dieser Reihenfolge:
+| Abschnitt | `id` | Inhalt |
+|---|---|---|
+| „Favoriten“ | `favorites` | alle Favoriten |
+| „KI-Agenten“ | `agents` | Einzelchats mit KI-Agenten |
+| eigener Ordner | seine id | die Chats des Ordners, in der Reihenfolge der Leiste |
+| „Gruppen“ | `groups` | Gruppen, die oben noch nicht stehen |
+| „Direktchats“ | `direct` | Direktchats, die oben noch nicht stehen |
+| „Chats“ | `chats` | was in keinem Abschnitt steht |
+
+**Wer wo steht:**
+- Ein Favorit steht unter „Favoriten“ und in seinen eigenen Ordnern, nicht noch einmal unter „Gruppen“, „Direktchats“ oder „Chats“.
+- Ein Chat in einem eigenen Ordner steht dort (auch in mehreren), nicht noch einmal unter „Gruppen“, „Direktchats“ oder „Chats“.
+- Ein KI-Agent steht unter „KI-Agenten“, dazu unter „Favoriten“ und in seinen eigenen Ordnern.
+- **Die Abschnitte folgen der Seite „Chat-Ordner“:** Ist „Gruppen“, „Direktchats“ oder „KI-Agenten“ ausgeschaltet, gibt es den Abschnitt nicht. Seine Chats stehen dann unter „Chats“; ein Agent ohne „KI-Agenten“ zählt als Direktchat. „Ungelesen“ bekommt nie einen Abschnitt.
+- Archivierte Chats fehlen, leere Abschnitte ebenso (auch ein leerer eigener Ordner).
+- **Nur ein Abschnitt:** `title` ist leer, die Plattform zeigt keinen Kopf, und er ist nie eingeklappt.
+- Die Sortierung gilt in jedem Abschnitt.
+
+**Eingeklappt** (`collapsed`): `rooms` enthält nur noch, was nicht untergehen darf:
+- Chats mit ungelesenen Nachrichten, außer denen auf „Aus“ (dieselbe Regel wie beim Zähler eines Ordners),
+- Chats mit laufendem Anruf,
+- den offenen Chat (`active_token`).
+
+Der Kopf trägt deshalb keinen Zähler. Bis 0.6.16 war ein eingeklappter Abschnitt leer und zeigte nur eine Zahl; so gingen Nachrichten unter.
+
+**Suche** (`query` nicht leer): dasselbe Ergebnis wie `folder_rooms`. Nichts ist eingeklappt.
+
+### `toggle_section(id)`
+
+Klappt den Abschnitt ein oder aus und sendet `RoomsChanged`. Der Zustand gilt nur auf diesem Gerät und Konto (Cache-Meta `sections_collapsed`). Am Server ändert sich nichts: Die Handys haben keine Abschnitte, und der Wert `collapsed` am Server gehört Talk im Browser.
+
+### Darstellung
+
+| Punkt | Regel |
+|---|---|
+| Leiste | fehlt in der kompakten Ansicht. |
+| Kopf | Titel und Pfeil, im Stil der Titel in der Liste. Der ganze Kopf ist ein Knopf (`aria-expanded`) und ruft `toggle_section(id)`. Kein Zähler. |
+| Menü am Kopf | Rechtsklick und Kontextmenü-Taste öffnen das Menü des Ordners mit derselben id (oben „Menü eines Ordners“). „Favoriten“ und „Chats“ haben kein Menü. |
+| Chat-Menü | „Aus Ordner entfernen“ erscheint an einer Zeile im Abschnitt eines eigenen Ordners und nimmt den Chat aus diesem Ordner. |
+| Wechsel der Ansicht | Die Liste lädt neu. Nach dem Wechsel zu „Sprechblasen“ ist „Alle Chats“ gewählt. Beim Ein- und Ausklappen springt die Liste nicht nach oben. |
+| Aktualität | `room_sections` neu aufrufen bei `RoomsChanged` und wenn sich der Suchtext oder der offene Chat ändert. |
+| Label für Bildschirmleser | Name, bei einem eigenen Ordner „Ordner“; eingeklappt dazu „eingeklappt“ und „N von M Chats sichtbar“. |
+
 ## KI-Agenten
 
 Ein Ordner, der sich selbst füllt: Er enthält die Einzelchats mit KI-Agenten.
@@ -254,7 +308,7 @@ Was im Kern entfallen ist und was die Plattformen dafür aufrufen:
 | Bisher | Jetzt |
 |---|---|
 | `room_sections(query, active_token, split)` | `folder_rooms(folder, query, active_token)` |
-| `toggle_section(id)`, `SectionView.collapsed`, Chevron, Zähler im Kopf | entfällt; der Zähler steht am Ordner (`folders()`) |
+| `toggle_section(id)`, `SectionView.collapsed`, Chevron, Zähler im Kopf | entfällt; der Zähler steht am Ordner (`folders()`). Seit 0.6.18 gibt es `room_sections` und `toggle_section` wieder, nur für die kompakte Ansicht am Desktop und mit anderen Regeln (oben). |
 | `SectionView.kind`, `total`, `unread…`, `hasCall` | entfällt; `SectionView` hat nur noch `id`, `title`, `rooms` |
 | Einstellung „Gruppen und Direktchats trennen“ (`split_chats`, `chatlist.split`, `splitChats`) | entfällt samt gespeichertem Wert; dafür die Ordner „Direktchats“ und „Gruppen“ |
 | `categories()`, `CategoryView` | `folder_settings()`, `FolderView` |
@@ -302,4 +356,5 @@ Im Wortlaut der Apps gibt es „Kategorie“ nicht mehr, es heißt überall „O
 8. Suche: Leiste weg, Treffer aus allen Chats, „Archiviert“ am Ende.
 9. „Alle als gelesen markieren“ im Test-Ordner.
 10. „Ungelesen“: Der offene Chat bleibt in der Liste, bis ein anderer geöffnet wird.
-11. Sortierung „Name (A–Z)“, kompakte Ansicht (die gibt es nur am Desktop), Label des Bildschirmlesers.
+11. Sortierung „Name (A–Z)“, Label des Bildschirmlesers.
+12. Nur Desktop, kompakte Ansicht: keine Leiste, Abschnitte in der Reihenfolge der Tabelle. Ein eingeklappter Abschnitt behält ungelesene Chats, Chats mit Anruf und den offenen Chat. Nach einem Neustart ist er weiter eingeklappt. Nachsehen mit `talk-cli -a a folder sections [id …]`.

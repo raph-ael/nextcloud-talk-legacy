@@ -460,6 +460,22 @@ impl TalkSession {
         json(&self.engine.folder_rooms(&folder, &query, active_token.as_deref()))
     }
 
+    /// `SectionView[]`: the chat list of the compact view (docs/folders.md "Kompakte
+    /// Ansicht"): the folders as sections one below the other, no row. Again on
+    /// `roomsChanged`, a new search text or open chat. A collapsed section keeps its
+    /// unread chats, chats with a call and the open chat (`active_token`).
+    #[napi(ts_return_type = "any")]
+    pub fn room_sections(&self, query: String, active_token: Option<String>) -> Result<Value> {
+        json(&self.engine.room_sections(&query, active_token.as_deref()))
+    }
+
+    /// Opens or closes a section of the compact view (this device only); `roomsChanged`
+    /// follows.
+    #[napi]
+    pub fn toggle_section(&self, id: String) {
+        self.engine.toggle_section(&id)
+    }
+
     /// Puts a folder that fills itself into the row or takes it out (this device only).
     #[napi]
     pub fn set_folder_enabled(&self, id: String, on: bool) -> Option<String> {

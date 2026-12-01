@@ -41,6 +41,9 @@ enum FolderCmd {
     /// The chats of one folder like the apps show them (id from `folders`); a search
     /// text looks in all chats
     Rooms { id: String, query: Option<String> },
+    /// The chat list of the compact view of the desktop: the folders as sections; a
+    /// section given here is shown collapsed (unread chats stay)
+    Sections { collapsed: Vec<String> },
     /// Create an own folder with these chats; prints its id
     Create { name: String, tokens: Vec<String> },
     Rename { id: String, name: String },
@@ -814,6 +817,24 @@ async fn folder_cmd(client: TalkClient, cmd: &Cmd) -> Result<()> {
                             let unread = if r.unread_messages > 0 { format!(" ({} neu)", r.unread_messages) } else { String::new() };
                             println!("    {:<12} {}{unread}", r.token, r.name);
                         }
+                    }
+                }
+                FolderCmd::Sections { collapsed } => {
+                    for id in collapsed {
+                        engine.toggle_section(id);
+                    }
+                    for s in engine.room_sections("", None) {
+                        let title = if s.title.is_empty() { "(ohne Titel)" } else { &s.title };
+                        let state = if s.collapsed { format!("eingeklappt, {} von {}", s.rooms.len(), s.total) } else { s.total.to_string() };
+                        println!("{title} [{}] {state}", s.id);
+                        for r in &s.rooms {
+                            let unread = if r.unread_messages > 0 { format!(" ({} neu)", r.unread_messages) } else { String::new() };
+                            println!("    {:<12} {}{unread}", r.token, r.name);
+                        }
+                    }
+                    // The cache of this tool is kept: leave nothing collapsed behind.
+                    for id in collapsed {
+                        engine.toggle_section(id);
                     }
                 }
                 FolderCmd::Create { name, tokens } => {

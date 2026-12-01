@@ -1,6 +1,6 @@
 # Kompakte Ansicht (nur Desktop)
 
-Eine zweite Ansicht für Linux, Windows und macOS. Sie zeigt eine einzeilige Chatliste und im Chat Nachrichten untereinander statt Blasen links und rechts, nach dem Muster von Team-Messengern. Farben, Schrift, Abstände und Akzentfarbe bleiben unsere. Es gibt keine farbige Seitenleiste und keine Kanal-Symbole.
+Eine zweite Ansicht für Linux, Windows und macOS. Sie zeigt eine einzeilige Chatliste mit einklappbaren Abschnitten und im Chat Nachrichten untereinander statt Blasen links und rechts, nach dem Muster von Team-Messengern. Farben, Schrift, Abstände und Akzentfarbe bleiben unsere. Es gibt keine farbige Seitenleiste und keine Kanal-Symbole.
 
 **Einstieg:** Einstellungen → „Darstellung“ → „Ansicht“: „Sprechblasen“ (Standard) oder „Kompakt“ (docs/settings.md). Der Wechsel gilt sofort, auch in einem offenen Chat.
 
@@ -8,7 +8,7 @@ Eine zweite Ansicht für Linux, Windows und macOS. Sie zeigt eine einzeilige Cha
 - Gespeichert ist `layout: "bubbles" | "compact"` in `settings.json`.
 - Der Renderer setzt `data-layout` auf `<html>`.
 - Die Regeln stehen in einem eigenen CSS-Block unter `:root[data-layout="compact"]` und nutzen nur die vorhandenen Farb-Tokens. So funktionieren Hell, Dunkel und alle Akzentfarben ohne neue Werte.
-- In JSX verzweigen nur `RoomItem` (`Sidebar.tsx`) und `MessageRow` (`Chat.tsx`).
+- In JSX verzweigen `RoomItem` und die Liste der Abschnitte (`Sidebar.tsx`) sowie `MessageRow` (`Chat.tsx`).
 
 ## Chatliste
 
@@ -18,7 +18,8 @@ Eine zweite Ansicht für Linux, Windows und macOS. Sie zeigt eine einzeilige Cha
 | Ungelesen | Name halbfett in `text`. Gelesene Chats in normaler Schrift und `muted`. |
 | Rechts | in dieser Reihenfolge: Anrufpunkt, „@“-Schild, Zähler, alle wie bisher. Die durchgestrichene Glocke steht wie bisher hinter dem Namen. |
 | Aktiv, Überfahren | wie bisher (`--fill-pressed`, `--fill`) |
-| Unverändert | Die Leiste der Ordner (docs/folders.md), die Titel in der Liste, Chat-Menü und Tastatur. Treffer in Nachrichten (`HitRow`) behalten die zweite Zeile mit dem Auszug. |
+| Abschnitte | Keine Leiste der Ordner. Die Ordner stehen als einklappbare Abschnitte in der Liste: „Favoriten“, „KI-Agenten“, die eigenen Ordner, „Gruppen“, „Direktchats“. Eingeklappt bleiben ungelesene Chats, Chats mit Anruf und der offene Chat sichtbar. Regeln und Aufrufe: docs/folders.md „Kompakte Ansicht am Desktop“. |
+| Unverändert | Chat-Menü und Tastatur. Treffer in Nachrichten (`HitRow`) behalten die zweite Zeile mit dem Auszug. |
 | Barrierefreiheit | Das Label der Zeile nennt weiter die letzte Nachricht und die Uhrzeit, auch wenn sie nicht zu sehen sind. |
 
 ## Chat
@@ -51,7 +52,7 @@ Eine zweite Ansicht für Linux, Windows und macOS. Sie zeigt eine einzeilige Cha
 ## Test
 
 Gegen `talk-demo` (`cargo run -p talk-demo` in `core/`), in Hell und Dunkel, unter Linux und auf dem Mac:
-1. Chatliste einzeilig. Zähler, „@“-Schild, Anrufpunkt und stumme Glocke sind zu sehen.
+1. Chatliste einzeilig. Zähler, „@“-Schild, Anrufpunkt und stumme Glocke sind zu sehen. Keine Leiste; Abschnitte lassen sich einklappen, ungelesene Chats bleiben stehen.
 2. Eigene und fremde Nachrichten stehen linksbündig. Folgen haben keinen erneuten Kopf, beim Überfahren erscheint die Uhrzeit.
 3. Antwort, Zitat, Bild, Datei, Sprachnachricht, Standort, Reaktion, Erwähnung, Bearbeiten und Löschen. Wartende und fehlgeschlagene Nachrichten erscheinen ebenfalls.
 4. Der Sprung aus der Suche und der „@“-Knopf lassen die richtige Nachricht aufleuchten. Ungelesen-Linie und Datums-Pille stimmen.

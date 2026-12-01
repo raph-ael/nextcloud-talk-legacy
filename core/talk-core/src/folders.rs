@@ -1,8 +1,10 @@
 //! Chat folders above the chat list: "Alle Chats", folders that fill themselves
 //! ("Ungelesen", "Direktchats", "Gruppen", "KI-Agenten") and our own folders. An own folder
 //! is a Talk conversation tag: it lives on the server, so it is the same on every device
-//! and a category in Talk-Web. Nothing in the list can be collapsed. The contract for the
-//! platforms is docs/folders.md.
+//! and a category in Talk-Web. Nothing in the list of a folder can be collapsed. The
+//! compact view of the desktop has no row: there the folders are sections of one list,
+//! which can be collapsed ([`Engine::room_sections`]). The contract for the platforms is
+//! docs/folders.md.
 
 use std::collections::HashMap;
 
@@ -28,6 +30,8 @@ const PART_FAVORITES: &str = "favorites";
 const PART_CHATS: &str = "chats";
 /// Archived chats whose name matches a search.
 const PART_ARCHIVED: &str = "archived";
+/// Cache meta: the collapsed sections of the compact view, on this device and account.
+const META_COLLAPSED: &str = "sections_collapsed";
 
 /// The folders that fill themselves, in the order of the row: id, name, what the page
 /// "Chat-Ordner" says below the name, on without the user doing anything.
@@ -58,6 +62,9 @@ pub(crate) struct Folders {
     alphabetical: bool,
     /// The server keeps the sort order (all devices, Talk-Web); otherwise only here.
     sort_on_server: bool,
+    /// Ids of the sections that are collapsed (compact view of the desktop). Only on
+    /// this device and account; the server's `collapsed` belongs to Talk-Web.
+    collapsed: Vec<String>,
 }
 
 impl Folders {
@@ -74,6 +81,10 @@ impl Folders {
                 .unwrap_or_default(),
             alphabetical: cache.meta("sort_order").is_some_and(|v| v == SORT_ALPHABETICAL),
             sort_on_server: cache.meta("sort_on_server").is_some_and(|v| v == "true"),
+            collapsed: cache
+                .meta(META_COLLAPSED)
+                .and_then(|v| serde_json::from_str(&v).ok())
+                .unwrap_or_default(),
         }
     }
 
@@ -122,17 +133,27 @@ pub struct FolderView {
     pub has_call: bool,
 }
 
-/// One part of the list of a folder.
+/// One part of the list of a folder (`folder_rooms`), or one section of the compact view
+/// (`room_sections`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SectionView {
     /// `favorites`, `chats`, or in a search `archived` (archived chats whose name
-    /// matches). Part of the row keys.
+    /// matches). A section of the compact view that stands for a folder has the id of
+    /// that folder (`agents`, `groups`, `direct`, or the id of an own folder). Part of
+    /// the row keys.
     pub id: String,
-    /// "Favoriten", "Chats" or "Archiviert". Empty when it is the only part: then show
-    /// no title. A title is plain text; nothing can be collapsed.
+    /// "Favoriten", "Chats", "Archiviert" or the name of the folder. Empty when it is the
+    /// only part: then show no title. In the list of a folder a title is plain text; in
+    /// the compact view it opens and closes the section (`toggle_section`).
     pub title: String,
+    /// The rows to show. Of a collapsed section only the chats that must not go under:
+    /// unread ones (not on "Aus"), ones with a running call, and the open chat.
     pub rooms: Vec<RoomView>,
+    /// Collapsed (compact view). Always false in `folder_rooms` and in a search.
+    pub collapsed: bool,
+    /// All chats of the part, also the ones a collapsed section does not show.
+    pub total: u32,
 }
 
 /// Which action failed, for [`folder_error_text`].
@@ -202,6 +223,37 @@ impl Engine {
         let rooms = self.rooms();
         let f = self.folders.lock().unwrap();
         build_rooms(rooms, &f.custom(), folder, query, active_token, f.alphabetical)
+    }
+
+    /// The chat list of the compact view (desktop, docs/folders.md "Kompakte Ansicht"):
+    /// no row of folders, the folders are sections one below the other. "Favoriten",
+    /// "KI-Agenten", our own folders in the server's order, "Gruppen", "Direktchats", and
+    /// "Chats" for what is in none of them. A favourite and a chat of an own folder are
+    /// not repeated under "Gruppen", "Direktchats" or "Chats". A folder that fills itself
+    /// and is switched off has no section. Empty sections are left out; one section
+    /// alone has no title and is never collapsed. A collapsed section keeps its unread
+    /// chats (not on "Aus"), chats with a running call and the open chat
+    /// (`active_token`). A search is the one of `folder_rooms`: nothing is collapsed.
+    pub fn room_sections(&self, query: &str, active_token: Option<&str>) -> Vec<SectionView> {
+        let rooms = self.rooms();
+        let f = self.folders.lock().unwrap();
+        build_sections(rooms, &f.custom(), &f.builtin, &f.collapsed, query, active_token, f.alphabetical)
+    }
+
+    /// Opens or closes a section of the compact view. Only on this device and account;
+    /// nothing goes to the server. Sends `RoomsChanged`.
+    pub fn toggle_section(&self, id: &str) {
+        {
+            let mut f = self.folders.lock().unwrap();
+            match f.collapsed.iter().position(|c| c == id) {
+                Some(at) => {
+                    f.collapsed.remove(at);
+                }
+                None => f.collapsed.push(id.to_string()),
+            }
+            self.cache.set_meta(META_COLLAPSED, serde_json::to_string(&f.collapsed).unwrap_or_default());
+        }
+        self.emit_rooms();
     }
 
     /// Puts a folder that fills itself into the row or takes it out. Only on this device
@@ -506,7 +558,13 @@ pub(crate) fn build_rooms(
     if alphabetical {
         rooms.sort_by_cached_key(|r| (crate::search::fold(&r.name), std::cmp::Reverse(r.last_activity)));
     }
-    let part = |id: &str, title: &str, rooms: Vec<RoomView>| SectionView { id: id.into(), title: title.into(), rooms };
+    let part = |id: &str, title: &str, rooms: Vec<RoomView>| SectionView {
+        id: id.into(),
+        title: title.into(),
+        total: rooms.len() as u32,
+        rooms,
+        collapsed: false,
+    };
     // Like the message search: case and accents do not count (docs/search.md).
     let q = crate::search::fold(query.trim());
     let mut parts = Vec::new();
@@ -532,6 +590,62 @@ pub(crate) fn build_rooms(
         }
     }
     parts
+}
+
+/// The list of the compact view ([`Engine::room_sections`]). `rooms` come favourites
+/// first, then by activity; `builtin` says which folders that fill themselves are
+/// switched on or off, `collapsed` holds the ids of the collapsed sections.
+pub(crate) fn build_sections(
+    mut rooms: Vec<RoomView>,
+    custom: &[ConversationTag],
+    builtin: &HashMap<String, bool>,
+    collapsed: &[String],
+    query: &str,
+    active: Option<&str>,
+    alphabetical: bool,
+) -> Vec<SectionView> {
+    if !query.trim().is_empty() {
+        return build_rooms(rooms, custom, FOLDER_ALL, query, active, alphabetical);
+    }
+    if alphabetical {
+        rooms.sort_by_cached_key(|r| (crate::search::fold(&r.name), std::cmp::Reverse(r.last_activity)));
+    }
+    rooms.retain(|r| !r.is_archived);
+    let on = |id: &str| builtin.get(id).copied().unwrap_or_else(|| BUILTIN.iter().any(|b| b.0 == id && b.3));
+    let name = |id: &str| BUILTIN.iter().find(|b| b.0 == id).map_or("", |b| b.1);
+    let pick = |keep: &dyn Fn(&RoomView) -> bool| -> Vec<RoomView> { rooms.iter().filter(|r| keep(r)).cloned().collect() };
+    // What stands in a section of its own above is not repeated below.
+    let placed = |r: &RoomView| r.is_favorite || (r.is_agent && on(FOLDER_AGENTS)) || r.tag_ids.iter().any(|t| custom.iter().any(|c| &c.id == t));
+
+    let mut all: Vec<(String, String, Vec<RoomView>)> = vec![(PART_FAVORITES.into(), "Favoriten".into(), pick(&|r| r.is_favorite))];
+    if on(FOLDER_AGENTS) {
+        all.push((FOLDER_AGENTS.into(), name(FOLDER_AGENTS).into(), pick(&|r| r.is_agent)));
+    }
+    for tag in custom {
+        all.push((tag.id.clone(), tag.name.clone(), pick(&|r| r.tag_ids.iter().any(|t| t == &tag.id))));
+    }
+    if on(FOLDER_GROUPS) {
+        all.push((FOLDER_GROUPS.into(), name(FOLDER_GROUPS).into(), pick(&|r| !placed(r) && !is_direct(r))));
+    }
+    if on(FOLDER_DIRECT) {
+        all.push((FOLDER_DIRECT.into(), name(FOLDER_DIRECT).into(), pick(&|r| !placed(r) && is_direct(r))));
+    }
+    let rest = |r: &RoomView| !placed(r) && !on(if is_direct(r) { FOLDER_DIRECT } else { FOLDER_GROUPS });
+    all.push((PART_CHATS.into(), "Chats".into(), pick(&rest)));
+    all.retain(|s| !s.2.is_empty());
+
+    let alone = all.len() == 1;
+    all.into_iter()
+        .map(|(id, title, mut rooms)| {
+            let total = rooms.len() as u32;
+            let closed = !alone && collapsed.contains(&id);
+            if closed {
+                // Nothing goes under: what is new, what rings and what is open stays.
+                rooms.retain(|r| (r.unread_messages > 0 && r.notification_level != 3) || r.has_call || active == Some(r.token.as_str()));
+            }
+            SectionView { id, title: if alone { String::new() } else { title }, rooms, collapsed: closed, total }
+        })
+        .collect()
 }
 
 /// The conversations whose folder list changes when `id` should hold exactly `tokens`,
@@ -682,6 +796,94 @@ mod tests {
         // Without own folders and with both kinds switched off there is only "Alle Chats".
         let off: HashMap<String, bool> = [("direct".to_string(), false), ("groups".to_string(), false)].into();
         assert_eq!(row(&build_folders(&rooms, &[], &off, false)), [("all", "all", "Alle Chats", 9)]);
+    }
+
+    fn sections(rooms: &[RoomView], builtin: &HashMap<String, bool>, collapsed: &[&str], active: Option<&str>) -> Vec<SectionView> {
+        let collapsed: Vec<String> = collapsed.iter().map(|c| c.to_string()).collect();
+        build_sections(rooms.to_vec(), &own(), builtin, &collapsed, "", active, false)
+    }
+
+    #[test]
+    fn the_sections_of_the_compact_view() {
+        let mut archived = room("z", false, &["3"]);
+        archived.is_archived = true;
+        let mut work_dm = typed("k", 1, false);
+        work_dm.tag_ids = vec!["3".into(), "4".into()];
+        let mut fav_work = typed("fw", 2, true);
+        fav_work.tag_ids = vec!["3".into()];
+        let mut agent = typed("bot", 1, false);
+        agent.is_agent = true;
+        let rooms = vec![
+            typed("fav", 1, true),
+            fav_work,
+            typed("g", 2, false),
+            typed("d", 1, false),
+            agent,
+            work_dm,
+            room("f", false, &["99"]), // a folder that is gone: under "Gruppen"
+            archived,
+        ];
+        // A favourite and a chat of an own folder are not repeated under the kinds.
+        assert_eq!(
+            parts(&sections(&rooms, &no_choice(), &[], None)),
+            [
+                ("favorites", "Favoriten", vec!["fav", "fw"]),
+                ("agents", "KI-Agenten", vec!["bot"]),
+                ("3", "Arbeit", vec!["fw", "k"]),
+                ("4", "Familie", vec!["k"]),
+                ("groups", "Gruppen", vec!["g", "f"]),
+                ("direct", "Direktchats", vec!["d"]),
+            ]
+        );
+        // A kind that is switched off has no section: its chats stand under "Chats", an
+        // agent without "KI-Agenten" is a direct chat. "Ungelesen" never is a section.
+        let off: HashMap<String, bool> = [("groups".to_string(), false), ("agents".to_string(), false), ("unread".to_string(), true)].into();
+        assert_eq!(
+            parts(&sections(&rooms, &off, &[], None)),
+            [
+                ("favorites", "Favoriten", vec!["fav", "fw"]),
+                ("3", "Arbeit", vec!["fw", "k"]),
+                ("4", "Familie", vec!["k"]),
+                ("direct", "Direktchats", vec!["d", "bot"]),
+                ("chats", "Chats", vec!["g", "f"]),
+            ]
+        );
+        // One section alone has no title and is never collapsed.
+        let one = build_sections(vec![typed("g", 2, false)], &[], &no_choice(), &["groups".to_string()], "", None, false);
+        assert_eq!(parts(&one), [("groups", "", vec!["g"])]);
+        assert!(!one[0].collapsed);
+        // By name in every section.
+        let mut a = typed("a", 2, false);
+        a.name = "Zebra".into();
+        let mut b = typed("b", 2, false);
+        b.name = "apfel".into();
+        let sorted = build_sections(vec![a, b, typed("d", 1, false)], &[], &no_choice(), &[], "", None, true);
+        assert_eq!(parts(&sorted), [("groups", "Gruppen", vec!["b", "a"]), ("direct", "Direktchats", vec!["d"])]);
+    }
+
+    #[test]
+    fn a_collapsed_section_keeps_what_is_new() {
+        let mut unread = typed("new", 2, false);
+        unread.unread_messages = 2;
+        let mut muted = typed("off", 2, false);
+        muted.unread_messages = 5;
+        muted.notification_level = 3;
+        let mut call = typed("call", 2, false);
+        call.has_call = true;
+        let rooms = vec![unread, muted, call, typed("open", 2, false), typed("quiet", 2, false), typed("d", 1, false)];
+        let s = sections(&rooms, &no_choice(), &["groups"], Some("open"));
+        assert_eq!(parts(&s), [("groups", "Gruppen", vec!["new", "call", "open"]), ("direct", "Direktchats", vec!["d"])]);
+        assert_eq!((s[0].collapsed, s[0].total), (true, 5));
+        assert_eq!((s[1].collapsed, s[1].total), (false, 1));
+        // Nothing new and nothing open: only the head is left.
+        let s = sections(&[typed("g", 2, false), typed("d", 1, false)], &no_choice(), &["groups"], None);
+        assert_eq!(parts(&s), [("groups", "Gruppen", vec![]), ("direct", "Direktchats", vec!["d"])]);
+        // A search looks in all chats; nothing is collapsed.
+        let mut archived = typed("garten", 2, false);
+        archived.is_archived = true;
+        let found = build_sections(vec![typed("g", 2, false), archived], &[], &no_choice(), &["groups".to_string(), "chats".to_string()], "G", None, false);
+        assert_eq!(parts(&found), [("chats", "", vec!["g"]), ("archived", "Archiviert", vec!["garten"])]);
+        assert!(found.iter().all(|s| !s.collapsed));
     }
 
     #[test]
