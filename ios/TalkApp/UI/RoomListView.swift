@@ -75,10 +75,10 @@ struct RoomListView: View {
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .background(Talk.background)
-            // The row of folders: fixed below the search field, hidden while searching and
-            // with only one folder.
+            // The row of folders: fixed below the search field, gone with only one folder.
+            // While searching it folds itself away (a text is only typed into an open search).
             .safeAreaInset(edge: .top, spacing: 0) {
-                if q.isEmpty && folders.count > 1 {
+                if folders.count > 1 {
                     FolderBar(store: store, folders: folders) { toTop(proxy) }
                 }
             }

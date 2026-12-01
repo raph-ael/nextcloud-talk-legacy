@@ -12,8 +12,22 @@ struct FolderBar: View {
     /// A tap: the list jumps to the top (also on the chosen folder).
     let onTap: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The search is open, even before anything is typed: no row (docs/folders.md).
+    @Environment(\.isSearching) private var isSearching
 
+    /// Folded away, not removed, and without animation: a row put back while the search
+    /// closes stayed invisible on the iPhone (iOS 26), though it still took taps.
     var body: some View {
+        row
+            .frame(height: isSearching ? 0 : nil, alignment: .top)
+            .clipped()
+            .opacity(isSearching ? 0 : 1)
+            .allowsHitTesting(!isSearching)
+            .accessibilityHidden(isSearching)
+            .animation(nil, value: isSearching)
+    }
+
+    private var row: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -360,6 +374,7 @@ struct FolderEditView: View {
                     .focused($nameFocused)
                     .submitLabel(.done)
                     .onSubmit(rename)
+                    .accessibilityLabel("Name des Ordners")
                     .accessibilityIdentifier("folder-name")
                     .listRowBackground(Talk.groupedRow)
             } header: {
@@ -470,6 +485,7 @@ private struct NewFolderSheet: View {
                         .focused($focused)
                         .submitLabel(.next)
                         .onSubmit { if !trimmed.isEmpty { next = true } }
+                        .accessibilityLabel("Name des Ordners")
                         .accessibilityIdentifier("folder-name")
                         .listRowBackground(Talk.groupedRow)
                 } header: {
