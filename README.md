@@ -178,8 +178,9 @@ Mehr dazu mit Bildern auf [wolkenfunk.org/funktionen](https://wolkenfunk.org/fun
 
 - **Ein Konto auf einer Nextcloud mit Talk.** Wolkenfunk braucht Talk 23 oder neuer, das gehört zu
   Nextcloud 33. Eigene Ordner gibt es ab Talk 24.
-- **Für Gruppenanrufe das „High-Performance-Backend“** von Talk auf dem Server. Ob es eingerichtet
-  ist, weiß die Person, die deine Nextcloud betreibt.
+- **Für Anrufe das „High-Performance-Backend“** von Talk auf dem Server. Ohne gibt es in
+  Wolkenfunk den Chat, aber keine Anrufe. Ob es eingerichtet ist, weiß die Person, die deine
+  Nextcloud betreibt.
 
 Und so geht es los:
 
