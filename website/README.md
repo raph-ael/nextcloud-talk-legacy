@@ -30,6 +30,7 @@ scripts/
                         prüft Bilder, erzeugt kleine Varianten, verschlankt das Stylesheet und hängt
                         an jeden Verweis auf eine eigene Datei ?v=<Prüfsumme>
   deploy.sh             stage.py, dann rsync auf den Server (PKG_HOST), danach Statusprüfung
+  stats.py              Besucherzahlen aus den Protokollen des Webservers (Abschnitt „Besucherzahlen“)
 ```
 
 Leiste, Fuß und die Symbole (eingebettetes SVG, Klasse `i`) stehen in jeder HTML-Datei: Wer sie
@@ -104,6 +105,31 @@ website/scripts/deploy.sh             # live
 Ziel ist der Ordner `site/` neben dem Paket-Ordner auf dem Server (`PKG_HOST` aus der Umgebung
 oder aus `.env`, siehe `scripts/pkg-env.sh`). Er ist in den Webserver eingehängt (nginx :80
 hinter dem Reverse-Proxy). `--delete`: was nicht in `public/` liegt, verschwindet vom Server.
+
+## Besucherzahlen
+
+Die Seite hat kein Zählskript und setzt keine Cookies. `scripts/stats.py` zählt stattdessen, was
+der Webserver ohnehin protokolliert (Website und Paketquellen):
+- Besucher: Seite und Stylesheet geladen, sonst ist es fast immer ein Bot
+- Herkunft
+- Downloads je Plattform
+- Update-Abfragen als Schätzung der aktiven Installationen
+- Link-Vorschauen (geteilte Links)
+
+Gespeichert werden nur Tagessummen, keine Adressen; das steht so in der Datenschutzerklärung.
+
+```sh
+website/scripts/stats.py            # Protokolle holen, Tageszahlen speichern, Bericht schreiben
+website/scripts/stats.py --report   # nur den Bericht neu
+```
+
+Einstellungen:
+- `PKG_HOST` und `WEBLOG_CMD` stehen in `.env`. `WEBLOG_CMD` ist der Befehl auf dem Server, der alle Zugriffsprotokolle ausgibt, auch die gepackten.
+- Die Ablage ist `~/.local/share/wolkenfunk-stats` (`days/*.json`, `index.html`), änderbar mit `STATS_DIR`.
+
+Die Protokolle verfallen nach 15 Tagen. Deshalb läuft das Skript täglich, zum Beispiel per systemd-Timer des Benutzers.
+
+Unsere eigenen Abrufe zählen nicht mit. Ausgenommen ist die Adresse, von der das Skript den Server erreicht.
 
 ## Suchmaschinen und Vorschau
 
