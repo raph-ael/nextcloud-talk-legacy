@@ -115,6 +115,7 @@ der Webserver ohnehin protokolliert (Website und Paketquellen):
 - Downloads je Plattform
 - Update-Abfragen als Schätzung der aktiven Installationen
 - Link-Vorschauen (geteilte Links)
+- dazu, wenn eingerichtet, neue Installationen und Updates aus App Store und Google Play (Tagesberichte der Stores, ein bis drei Tage Verzug)
 
 Gespeichert werden nur Tagessummen, keine Adressen; das steht so in der Datenschutzerklärung.
 
@@ -125,7 +126,10 @@ website/scripts/stats.py --report   # nur den Bericht neu
 
 Einstellungen:
 - `PKG_HOST` und `WEBLOG_CMD` stehen in `.env`. `WEBLOG_CMD` ist der Befehl auf dem Server, der alle Zugriffsprotokolle ausgibt, auch die gepackten.
-- Die Ablage ist `~/.local/share/wolkenfunk-stats` (`days/*.json`, `index.html`), änderbar mit `STATS_DIR`.
+- Die Ablage ist `~/.local/share/wolkenfunk-stats` (`days/*.json`, `stores/*.json`, `index.html`), änderbar mit `STATS_DIR`.
+- App Store: `ASC_STATS_ENV` zeigt auf eine Datei mit Schlüssel-ID, Issuer-ID, Schlüsseldatei, Anbieter-Nummer und Apple-ID der App. Ein API-Schlüssel mit der Rolle „Verkauf und Berichte“ genügt.
+- Google Play: `PLAY_STATS_KEY` (JSON-Schlüssel eines Dienstkontos) und `PLAY_DEVELOPER_ID`. Das Dienstkonto braucht in der Play Console das Kontorecht „App-Informationen ansehen und Bulk-Berichte herunterladen“; Google schaltet es erst nach einigen Stunden frei.
+- Fehlt eine Angabe, bleibt der Store einfach weg. Für die Stores braucht Python PyJWT mit cryptography.
 
 Die Protokolle verfallen nach 15 Tagen. Deshalb läuft das Skript täglich, zum Beispiel per systemd-Timer des Benutzers.
 

@@ -20,14 +20,29 @@ Was zählt:
   Updater der Desktop-App (Windows, Mac, AppImage), APT und Flatpak. Mehrere Rechner hinter
   einer Adresse zählen einmal, ein Rechner mit wechselnder Adresse mehrfach.
 - Link-Vorschauen: Abrufe von Mastodon, Discourse & Co., wenn jemand einen Link teilt.
+- Stores (wenn eingerichtet): neue Installationen und Updates aus den Tagesberichten von App
+  Store Connect und Google Play. Beide kommen mit Verzug (App Store etwa einen Tag, Google Play
+  zwei bis drei); jeder Lauf holt fehlende Tage der letzten zwei Wochen nach.
 
 Einstellungen (Umgebung oder .env im Repo, wie scripts/pkg-env.sh):
   PKG_HOST     SSH-Ziel des Servers
   WEBLOG_CMD   Befehl dort, der alle Zugriffsprotokolle ausgibt (auch die gepackten)
-  STATS_DIR    Ablage, Standard ~/.local/share/wolkenfunk-stats (days/*.json, index.html)
+  STATS_DIR    Ablage, Standard ~/.local/share/wolkenfunk-stats (days/*.json, stores/*.json,
+               index.html)
+  ASC_STATS_ENV     Datei mit ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILE (relativ zur Datei),
+                    ASC_VENDOR_NUMBER, ASC_APP_ID; ein API-Schlüssel mit der Rolle „Verkauf und
+                    Berichte“ genügt. Ohne: keine App-Store-Zahlen.
+  PLAY_STATS_KEY    JSON-Schlüssel eines Dienstkontos mit dem Play-Recht „App-Informationen ansehen
+                    und Bulk-Berichte herunterladen“. Ohne: keine Google-Play-Zahlen.
+  PLAY_DEVELOPER_ID Nummer des Entwicklerkontos (aus der Adresse der Play Console)
+  PLAY_PACKAGE      Paketname, Standard org.wolkenfunk.app
+Für die Stores braucht Python PyJWT mit cryptography.
 """
 import collections
+import csv
 import datetime as dt
+import gzip
+import io
 import html
 import ipaddress
 import json
@@ -35,8 +50,11 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +85,14 @@ UPDATER = {"windows": re.compile(r"^/windows/latest\.yml$"),
            "flatpak": re.compile(r"^/flatpak/repo/summary(\.idx)?$")}
 UPDATER_UA = {"windows": "electron-builder", "mac": "electron-builder", "appimage": "electron-builder",
               "apt": "APT-HTTP", "flatpak": ("Flatpak", "libostree")}
+STORE_DAYS = 14
+# Produktart im Verkaufsbericht von Apple, ohne die Buchstaben für Plattform (F, T): 1 neu, 3 erneut, 7 Update
+ASC_KINDS = {"1": "installs", "3": "redownloads", "7": "updates"}
+STORE_LABELS = {("appstore", "installs"): "App Store: neu",
+                ("appstore", "redownloads"): "App Store: erneut",
+                ("appstore", "updates"): "App Store: Updates",
+                ("play", "installs"): "Google Play: neu",
+                ("play", "updates"): "Google Play: Updates"}
 CHANNELS = {"windows": "Windows", "mac": "macOS", "appimage": "AppImage", "apt": "APT-Paketquelle",
             "flatpak": "Flatpak", "android": "Android (APK)", "deb": ".deb-Datei"}
 
@@ -93,6 +119,108 @@ def fetch():
                          check=True, capture_output=True, text=True, errors="replace").stdout
     own, _, rest = out.partition("\n")
     return own.strip(), rest.splitlines()
+
+
+def http(url, headers=None, data=None):
+    req = urllib.request.Request(url, data=data, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def store_file(folder, date):
+    f = folder / f"{date}.json"
+    return f, (json.loads(f.read_text()) if f.exists() else {"date": date})
+
+
+def appstore(folder):
+    """Tageszahlen aus den Verkaufsberichten von App Store Connect (je Tag ein Bericht)."""
+    conf = env("ASC_STATS_ENV")
+    if not conf:
+        return
+    import jwt
+    c = dict(line.split("=", 1) for line in Path(conf).read_text().splitlines()
+             if "=" in line and not line.startswith("#"))
+    key = (Path(conf).parent / c["ASC_KEY_FILE"]).read_text()
+    now = int(time.time())
+    token = jwt.encode({"iss": c["ASC_ISSUER_ID"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+                       key, algorithm="ES256", headers={"kid": c["ASC_KEY_ID"], "typ": "JWT"})
+    today = dt.datetime.now(TZ).date()
+    for back in range(1, STORE_DAYS + 1):
+        date = (today - dt.timedelta(days=back)).isoformat()
+        f, rec = store_file(folder, date)
+        if "appstore" in rec:
+            continue
+        q = urlencode({"filter[frequency]": "DAILY", "filter[reportType]": "SALES",
+                       "filter[reportSubType]": "SUMMARY", "filter[version]": "1_1",
+                       "filter[vendorNumber]": c["ASC_VENDOR_NUMBER"], "filter[reportDate]": date})
+        status, body = http("https://api.appstoreconnect.apple.com/v1/salesReports?" + q,
+                            {"Authorization": "Bearer " + token, "Accept": "application/a-gzip"})
+        counts = dict.fromkeys(ASC_KINDS.values(), 0)
+        if status == 200:
+            rows = list(csv.DictReader(io.StringIO(gzip.decompress(body).decode()), delimiter="\t"))
+            for row in rows:
+                kind = ASC_KINDS.get(row["Product Type Identifier"].strip("FT"))
+                if row["Apple Identifier"] == c["ASC_APP_ID"] and kind:
+                    counts[kind] += max(0, int(float(row["Units"])))
+        elif status == 404 and back < 4:
+            continue  # Bericht noch nicht fertig
+        elif status != 404:  # 404 bei älteren Tagen: kein Download im ganzen Konto
+            print(f"App Store: HTTP {status} für {date}", file=sys.stderr)
+            return
+        rec["appstore"] = counts
+        folder.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(rec, indent=1, sort_keys=True))
+
+
+def play(folder):
+    """Tageszahlen aus den Installationsberichten von Google Play (eine CSV-Datei je Monat)."""
+    keyfile, dev = env("PLAY_STATS_KEY"), env("PLAY_DEVELOPER_ID")
+    if not keyfile or not dev:
+        return
+    import jwt
+    sa = json.loads(Path(keyfile).read_text())
+    now = int(time.time())
+    assertion = jwt.encode({"iss": sa["client_email"], "scope": "https://www.googleapis.com/auth/devstorage.read_only",
+                            "aud": sa["token_uri"], "iat": now, "exp": now + 900}, sa["private_key"], algorithm="RS256")
+    status, body = http(sa["token_uri"], data=urlencode(
+        {"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion}).encode())
+    if status != 200:
+        print(f"Google Play: Anmeldung fehlgeschlagen (HTTP {status})", file=sys.stderr)
+        return
+    auth = {"Authorization": "Bearer " + json.loads(body)["access_token"]}
+    pkg = env("PLAY_PACKAGE", "org.wolkenfunk.app")
+    today = dt.datetime.now(TZ).date()
+    oldest = today - dt.timedelta(days=STORE_DAYS)
+    for month in sorted({oldest.strftime("%Y%m"), today.strftime("%Y%m")}):
+        name = quote(f"stats/installs/installs_{pkg}_{month}_overview.csv", safe="")
+        status, body = http(f"https://storage.googleapis.com/storage/v1/b/pubsite_prod_{dev}/o/{name}?alt=media", auth)
+        if status == 404:
+            continue
+        if status != 200:
+            print(f"Google Play: HTTP {status} für die Berichte {month}"
+                  + (" (Recht für Bulk-Berichte fehlt oder ist noch nicht aktiv)" if status == 403 else ""), file=sys.stderr)
+            return
+        text = body.decode("utf-16") if body[:2] in (b"\xff\xfe", b"\xfe\xff") else body.decode("utf-8-sig")
+        for row in csv.DictReader(io.StringIO(text)):
+            def num(*cols):
+                for col in cols:
+                    if (row.get(col) or "").strip():
+                        return int(float(row[col]))
+                return None
+            date = row["Date"]
+            if dt.date.fromisoformat(date) < oldest:
+                continue
+            # Google rechnet die letzten Tage noch nach, deshalb wird überschrieben.
+            f, rec = store_file(folder, date)
+            rec["play"] = {k: v for k, v in {
+                "installs": num("Daily User Installs", "Install events", "Daily Device Installs"),
+                "updates": num("Update events", "Daily Device Upgrades"),
+                "active": num("Active Device Installs")}.items() if v is not None}
+            folder.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(rec, indent=1, sort_keys=True))
 
 
 def os_of(ua):
@@ -245,7 +373,11 @@ def total(recs, key):
     return c
 
 
-def report(recs, path):
+def store_installs(st):
+    return sum(st.get(s, {}).get("installs", 0) for s in ("appstore", "play"))
+
+
+def report(recs, stores, path):
     e = html.escape
     recs = recs[-60:]
     full = [r for r in recs if not r["partial"]]
@@ -273,15 +405,39 @@ def report(recs, path):
         return "".join(f'<div class="row"><span class="k">{e(label(k))}</span><span class="bar"><i style="width:{v * 100 / top:.1f}%"></i></span><span class="v">{v}</span></div>'
                        for k, v in items)
 
+    today = dt.datetime.now(TZ).date()
+    st_by = {x["date"]: x for x in stores}
+
+    def st_sum(start, end):  # Tage vor heute, z. B. 1..7 = die letzten sieben fertigen Tage
+        return sum(store_installs(st_by.get((today - dt.timedelta(days=i)).isoformat(), {})) for i in range(start, end + 1))
+
+    st30 = collections.Counter()
+    for x in stores:
+        if (today - dt.date.fromisoformat(x["date"])).days <= 30:
+            for src in ("appstore", "play"):
+                for k, v in x.get(src, {}).items():
+                    if (src, k) in STORE_LABELS:
+                        st30[STORE_LABELS[(src, k)]] += v
+    play_active = next(((x["date"], x["play"]["active"]) for x in reversed(stores) if "active" in x.get("play", {})), None)
+    has = {src for x in stores for src in ("appstore", "play") if src in x}
+    notes = []
+    if play_active:
+        notes.append(f"Google Play, Geräte mit installierter App am {dt.date.fromisoformat(play_active[0]).strftime('%d.%m.')}: {play_active[1]}")
+    notes += [f"{n}: noch keine Berichte" for src, n in (("appstore", "App Store"), ("play", "Google Play")) if src not in has]
+    stores_html = (bars(+st30) if +st30 else '<p class="empty">Noch nichts.</p>') + "".join(f'<p class="empty">{e(n)}</p>' for n in notes)
+
     act7 = sum(latest["active_7d"].values()) if latest else 0
     kpis = [("Besucher, letzte 7 Tage", (latest or {}).get("visitors_7d", s(last7, "visitors")),
              delta(s(last7, "visitors"), s(prev7, "visitors")), "verschiedene Besucher" if latest else "Summe der Tage"),
             ("Downloads, letzte 7 Tage", dls(last7), delta(dls(last7), dls(prev7)), "Installationsdateien"),
-            ("Aktive Installationen", act7, "", "fragten in 7 Tagen nach Updates (Schätzung, ohne Handys aus den Stores)")]
+            ("Aktive Installationen", act7, "", "fragten in 7 Tagen nach Updates (Schätzung, ohne Handys aus den Stores)"),
+            ("Aus den Stores, letzte 7 Tage", st_sum(1, 7), delta(st_sum(1, 7), st_sum(8, 14)),
+             "neu installiert, App Store und Google Play (1 bis 3 Tage Verzug)")]
     chart = json.dumps([[r["date"], r["visitors"], sum(r["downloads"].values()), r["partial"]] for r in recs])
     rows = "".join(
         f'<tr><td>{WEEKDAYS[dt.date.fromisoformat(r["date"]).weekday()]} {dt.date.fromisoformat(r["date"]).strftime("%d.%m.")}{" (bis jetzt)" if r["partial"] else ""}</td>'
         f'<td>{r["visitors"]}</td><td>{r["pageviews"]}</td><td>{sum(r["downloads"].values())}</td>'
+        f'<td>{store_installs(st_by[r["date"]]) if r["date"] in st_by else "–"}</td>'
         f'<td>{sum(r["active"].values())}</td><td>{e(", ".join(f"{k} {v}" for k, v in sorted(r["referrers"].items(), key=lambda x: -x[1])[:3]))}</td></tr>'
         for r in reversed(recs[-21:]))
     stand = dt.datetime.now(TZ).strftime("%d.%m.%Y, %H:%M")
@@ -295,6 +451,7 @@ def report(recs, path):
         pages=bars(total(last30, "pages")),
         os=bars(total(last30, "os")),
         previews=bars(total(last30, "previews")),
+        stores=stores_html,
         rows=rows)
     path.write_text(page)
 
@@ -323,7 +480,7 @@ h1{{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0 0 4px}}h2{{font-size
 .fig{{position:relative;height:240px}}.fig svg{{position:absolute;inset:0;width:100%;height:100%}}
 .legend{{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:8px}}.legend i{{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:12px 0}}
-.row{{display:grid;grid-template-columns:minmax(0,9em) 1fr 3em;gap:8px;align-items:center;font-size:14px;padding:3px 0}}
+.row{{display:grid;grid-template-columns:minmax(0,11em) 1fr 3em;gap:8px;align-items:center;font-size:14px;padding:3px 0}}
 .k{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}.v{{text-align:right;font-variant-numeric:tabular-nums}}
 .bar{{height:10px;background:var(--line);border-radius:5px;overflow:hidden}}.bar i{{display:block;height:100%;background:var(--blue)}}
 .empty{{color:var(--mute);font-size:14px;margin:0}}
@@ -340,12 +497,13 @@ details{{color:var(--mute);font-size:14px;margin-top:16px}}summary{{cursor:point
 <div class="card"><h2>Woher sie kommen (30 Tage mit heute)</h2>{refs}</div>
 <div class="card"><h2>Downloads nach Plattform (30 Tage mit heute)</h2>{dls}</div>
 <div class="card"><h2>Aktive Installationen (7 Tage)</h2>{active}</div>
+<div class="card"><h2>Aus den Stores (30 Tage)</h2>{stores}</div>
 <div class="card"><h2>Aufgerufene Seiten (30 Tage mit heute)</h2>{pages}</div>
 <div class="card"><h2>Systeme der Besucher (30 Tage mit heute)</h2>{os}</div>
 <div class="card"><h2>Link-Vorschauen, also geteilte Links (30 Tage mit heute)</h2>{previews}</div>
 </div>
-<div class="card"><h2>Tag für Tag</h2><div class="scroll"><table><thead><tr><th>Tag</th><th>Besucher</th><th>Seiten</th><th>Downloads</th><th>Update-Abfragen</th><th>Herkunft</th></tr></thead><tbody>{rows}</tbody></table></div></div>
-<details><summary>Wie gezählt wird</summary><p>Besucher sind verschiedene Paare aus Adresse und Browser pro Tag, die eine Seite und das Stylesheet geladen haben; so fallen die meisten Bots heraus. Werbeblocker ändern daran nichts. Mehrere Leute hinter einem Anschluss zählen einmal. Downloads zählen je Besucher und Datei einmal am Tag. Aktive Installationen sind Adressen, die in 7 Tagen nach Updates gefragt haben (Desktop-Updater, APT, Flatpak); Android und iPhone aus den Stores fehlen hier. Unsere eigenen Abrufe sind ausgenommen. Gespeichert werden nur Tagessummen.</p></details>
+<div class="card"><h2>Tag für Tag</h2><div class="scroll"><table><thead><tr><th>Tag</th><th>Besucher</th><th>Seiten</th><th>Downloads</th><th>Stores</th><th>Update-Abfragen</th><th>Herkunft</th></tr></thead><tbody>{rows}</tbody></table></div></div>
+<details><summary>Wie gezählt wird</summary><p>Besucher sind verschiedene Paare aus Adresse und Browser pro Tag, die eine Seite und das Stylesheet geladen haben; so fallen die meisten Bots heraus. Werbeblocker ändern daran nichts. Mehrere Leute hinter einem Anschluss zählen einmal. Downloads zählen je Besucher und Datei einmal am Tag. Aktive Installationen sind Adressen, die in 7 Tagen nach Updates gefragt haben (Desktop-Updater, APT, Flatpak); Android und iPhone aus den Stores fehlen hier. Unsere eigenen Abrufe sind ausgenommen. Gespeichert werden nur Tagessummen. Die Store-Zahlen stammen aus den Tagesberichten von App Store Connect und Google Play: neue Installationen und Updates, beim App Store auch erneute Downloads auf ein Gerät; „Stores“ in der Tabelle zählt nur die neuen.</p></details>
 </main>
 <script>{{
 const data={chart};
@@ -369,8 +527,14 @@ def main():
         own, lines = fetch()
         first, days = analyse(own, lines)
         store(summarize(days, first), folder / "days")
+        for source in (appstore, play):
+            try:
+                source(folder / "stores")
+            except Exception as err:  # Store-Zahlen sind ein Zusatz, der Bericht entsteht trotzdem
+                print(f"{source.__name__}: {err!r}", file=sys.stderr)
     recs = load(folder / "days")
-    report(recs, folder / "index.html")
+    stores = load(folder / "stores")
+    report(recs, stores, folder / "index.html")
     last = next((r for r in reversed(recs) if not r["partial"]), None)
     if last:
         print(f"{last['date']}: {last['visitors']} Besucher, {sum(last['downloads'].values())} Downloads, "
