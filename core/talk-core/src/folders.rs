@@ -734,6 +734,7 @@ mod tests {
             can_delete_others: false,
             has_call: false,
             notification_level: 0,
+            is_important: false,
             avatar_version: String::new(),
             has_custom_avatar: false,
             is_moderator: false,

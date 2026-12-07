@@ -48,7 +48,7 @@ Für Push gilt der Server (oben). Für `messageNotices` rechnet der Kern, mit de
 
 - Der Chat zählt: nicht archiviert, Stufe „Alle Nachrichten“, oder „Nur Erwähnungen“ mit einer Erwähnung (Tabelle in `docs/settings.md`).
 - Es gibt eine neuere Nachricht als die zuletzt gemeldete, sie ist nicht die eigene und nicht stumm gesendet, und der Chat hat Ungelesenes.
-- Der eigene Status ist nicht „Nicht stören“, außer der Chat ist als wichtig markiert.
+- Der eigene Status ist nicht „Nicht stören“, außer der Chat ist als wichtig markiert. Beides stellt man in der App ein (`docs/do-not-disturb.md`).
 
 Der Kern merkt sich pro Chat die zuletzt gemeldete Nachricht und speichert das. Folgen:
 

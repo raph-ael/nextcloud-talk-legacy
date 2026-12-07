@@ -3,13 +3,14 @@ import UIKit
 
 /// Pages below "Einstellungen" (docs/settings.md), each a route on the navigation stack.
 enum SettingsPage: Hashable {
-    case appearance, notifications, about
+    case dnd, appearance, notifications, about
     /// "Chat-Ordner" (docs/folders.md) and one own folder opened for editing.
     case folders, folder(String)
 
     @MainActor @ViewBuilder
     func view(store: SessionStore) -> some View {
         switch self {
+        case .dnd: DndSettingsView(store: store)
         case .appearance: AppearanceSettingsView(store: store)
         case .folders: FolderSettingsView(store: store)
         case .folder(let id): FolderEditView(store: store, id: id)
@@ -39,6 +40,11 @@ struct SettingsView: View {
     @State private var confirmLogout = false
 
     var body: some View {
+        // "Nicht stören": "Bis morgen" turns into "Bis" at midnight.
+        TimelineView(.everyMinute) { list(now: $0.date) }
+    }
+
+    private func list(now: Date) -> some View {
         List {
             Section {
                 VStack(spacing: 0) {
@@ -63,6 +69,9 @@ struct SettingsView: View {
             accounts
 
             Section {
+                if store.dnd.supported {
+                    row(.dnd, icon: "moon", title: "Nicht stören", value: store.dnd.label(now: now))
+                }
                 row(.appearance, icon: "paintpalette", title: "Darstellung")
                 row(.notifications, icon: "bell", title: "Benachrichtigungen",
                     value: NotificationPermission.shared.off ? "Aus" : nil)
@@ -119,10 +128,15 @@ struct SettingsView: View {
     private func row(_ page: SettingsPage, icon: String, title: String, value: String? = nil) -> some View {
         NavigationLink(value: Route.settingsPage(page)) {
             HStack {
-                SettingsLabel(icon: icon, text: title)
+                // The title keeps its width; a long state ("Bis zur Arbeitszeit") gets smaller.
+                SettingsLabel(icon: icon, text: title).fixedSize(horizontal: value != nil, vertical: false)
                 if let value {
                     Spacer(minLength: 8)
-                    Text(value).font(.system(size: 17)).foregroundStyle(Talk.muted)
+                    Text(value)
+                        .font(.system(size: 17))
+                        .foregroundStyle(Talk.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
         }

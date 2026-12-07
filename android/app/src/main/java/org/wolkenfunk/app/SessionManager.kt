@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.wolkenfunk.app.media.PickedFile
 import org.wolkenfunk.app.media.PreparedFile
@@ -73,6 +75,8 @@ import uniffi.talk_ffi.ContactCard
 import uniffi.talk_ffi.CoreEvent
 import uniffi.talk_ffi.CoreException
 import uniffi.talk_ffi.CoreListener
+import uniffi.talk_ffi.DndScheduleView
+import uniffi.talk_ffi.DndView
 import uniffi.talk_ffi.FileAttachment
 import uniffi.talk_ffi.FolderView
 import uniffi.talk_ffi.LoginFlow
@@ -232,7 +236,12 @@ data class UiState(
     val chatFollowed: Int = 0,
     /** All signed-in accounts in the order they signed in (the active one included). */
     val accounts: List<AccountView> = emptyList(),
+    /** „Nicht stören“ of the shown account (docs/do-not-disturb.md). */
+    val dnd: DndView = NO_DND,
 )
+
+/** Until the account's session says otherwise: no row, no moon, no exception in the chat menu. */
+val NO_DND = DndView(supported = false, importantSupported = false, on = false, until = null, bySchedule = false)
 
 /** Server address as shown everywhere (docs/accounts.md): without scheme and trailing slash. */
 fun shownServer(server: String) = server.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
@@ -495,6 +504,7 @@ class SessionManager(private val context: Context) {
             connection = rt.connection,
             connectionSince = rt.connectionSince,
             accounts = accountViews(),
+            dnd = rt.session.dnd(),
         )
         _recordings.value = rt.recordings
         _recordingsBusy.value = emptySet()
@@ -1224,6 +1234,10 @@ class SessionManager(private val context: Context) {
             is CoreEvent.NoticesCleared -> scope.launch {
                 for (token in event.tokens) MessageNotifications.cancel(context, rt.id, token)
             }
+            // Per account: the one shown reads its own again when it comes to the front (`activate`).
+            is CoreEvent.DndChanged -> scope.launch {
+                _state.update { if (it.accountId == rt.id) it.copy(dnd = event.dnd) else it }
+            }
         }
     }
 
@@ -1434,6 +1448,58 @@ class SessionManager(private val context: Context) {
     /** Runs a chat-menu change in the background; the core's error text becomes a toast. */
     fun chatAction(action: suspend (TalkSession) -> String?) {
         scope.launch { groupAction(action) }
+    }
+
+    // --- „Nicht stören“ (docs/do-not-disturb.md) -----------------------------------------
+
+    /**
+     * Switches „Nicht stören“ of the account shown now on or off. The error text becomes a
+     * toast; `true` on success. Runs to its end also when the page closes meanwhile.
+     */
+    suspend fun dndAction(action: suspend (TalkSession) -> String?): Boolean =
+        scope.async { groupAction(action) }.await()
+
+    /** „Auch bei „Nicht stören““ is offered in the chat menu of the shown account. */
+    fun importantSupported(): Boolean = _state.value.dnd.importantSupported
+
+    /** „Nur in der Arbeitszeit benachrichtigen“ of [account], from its server; `null` when that failed. */
+    suspend fun dndSchedule(account: String): DndScheduleView? {
+        val s = runtimes[account]?.session ?: return null
+        return try {
+            s.dndSchedule()
+        } catch (e: CoreException) {
+            null
+        }
+    }
+
+    /** One save of the working hours at a time per account, and which one is its newest. */
+    private val scheduleLocks = HashMap<String, Mutex>()
+    private val scheduleSeq = HashMap<String, Int>()
+
+    /**
+     * Saves the working hours of [account]: on its own session, whichever account is shown by
+     * then, so a change never reaches another account than the one it was made for. It also
+     * goes on when the page is closed. One after the other, and of several waiting ones only
+     * the newest. [onDone] gets the error text (shown as a toast already) or `null`, and
+     * whether nothing newer waits; it is not called for a change that was overtaken.
+     */
+    fun saveDndSchedule(account: String, plan: DndScheduleView, onDone: (error: String?, newest: Boolean) -> Unit) {
+        val mine = (scheduleSeq[account] ?: 0) + 1
+        scheduleSeq[account] = mine
+        scope.launch {
+            scheduleLocks.getOrPut(account) { Mutex() }.withLock {
+                if (scheduleSeq[account] != mine) return@launch
+                // Signed out meanwhile: nothing left to save it to.
+                val s = runtimes[account]?.session ?: return@launch
+                val error = try {
+                    s.setDndSchedule(plan.on == true, plan.days, plan.from, plan.to, java.util.TimeZone.getDefault().id)
+                } catch (e: CoreException) {
+                    "Keine Verbindung"
+                }
+                if (error != null) toast(error)
+                onDone(error, scheduleSeq[account] == mine)
+            }
+        }
     }
 
     // --- folders (docs/folders.md) -------------------------------------------------------

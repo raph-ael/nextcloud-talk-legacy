@@ -29,6 +29,7 @@ use crate::voice::VoiceStore;
 
 use crate::client::TalkClient;
 use crate::connection::ConnectionState;
+use crate::dnd::DndView;
 use crate::error::{Error, Result};
 use crate::models::{ChatMessage, FileAttachment, GeoLocation, Reactions, Room, RoomType};
 use crate::notices::{MessageNotice, Notices};
@@ -188,6 +189,8 @@ pub enum Event {
     /// The notifications of these conversations are obsolete: read (here or elsewhere),
     /// archived or gone.
     NoticesCleared { tokens: Vec<String> },
+    /// "Nicht stören" changed, here or elsewhere (docs/do-not-disturb.md).
+    DndChanged { dnd: DndView },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -221,6 +224,8 @@ pub struct RoomView {
     /// 1 always, 2 mentions only, 3 never. The server default (0) is resolved: 1 in
     /// one-to-one chats, 2 in groups (docs/settings.md).
     pub notification_level: u8,
+    /// Notifies and rings also during "Nicht stören" (docs/do-not-disturb.md).
+    pub is_important: bool,
     /// Changes whenever the avatar changes: use it as cache key.
     pub avatar_version: String,
     /// A picture was set (it can be removed).
@@ -405,9 +410,13 @@ pub struct Engine {
     pub(crate) calls: CallManager,
     pub(crate) recordings: Recordings,
     notices: Mutex<Notices>,
-    /// The user's status is "do not disturb": nothing announces or rings, except in
+    /// The user's status. "Do not disturb": nothing announces or rings, except in
     /// conversations marked as important (the server sends no push then either).
-    quiet: AtomicBool,
+    pub(crate) dnd: Mutex<crate::dnd::Dnd>,
+    /// What the last `DndChanged` said.
+    pub(crate) dnd_told: Mutex<DndView>,
+    /// One change or look at the status at a time.
+    pub(crate) dnd_lock: tokio::sync::Mutex<()>,
     /// A room refresh asked for by notify_push is running / was asked for again meanwhile.
     refreshing: AtomicBool,
     refresh_again: AtomicBool,
@@ -434,6 +443,13 @@ impl Engine {
             .unwrap_or_else(|| client.account().user.clone());
         let cached = cache.rooms();
         let notices = Notices::load(cache.meta("notice_marks"), &cached);
+        // The status itself is not kept: it may have changed since.
+        let known = |key: &str| cache.meta(key).is_some_and(|v| v == "true");
+        let dnd = crate::dnd::Dnd {
+            supported: known("dnd_supported"),
+            important_supported: known("important_supported"),
+            ..Default::default()
+        };
         let call_mark = cache.meta("call_mark").and_then(|v| v.parse().ok());
         let state = State {
             rooms: cached.into_iter().map(|r| (r.token.clone(), r)).collect(),
@@ -470,7 +486,9 @@ impl Engine {
             calls: CallManager::default(),
             recordings: Recordings::default(),
             notices: Mutex::new(notices),
-            quiet: AtomicBool::new(false),
+            dnd_told: Mutex::new(DndView { supported: dnd.supported, important_supported: dnd.important_supported, ..Default::default() }),
+            dnd: Mutex::new(dnd),
+            dnd_lock: tokio::sync::Mutex::new(()),
             refreshing: AtomicBool::new(false),
             refresh_again: AtomicBool::new(false),
             call_mark: Mutex::new(call_mark),
@@ -548,6 +566,7 @@ impl Engine {
             loop {
                 tokio::time::sleep(ROOMS_INTERVAL).await;
                 let Some(engine) = weak.upgrade() else { break };
+                engine.dnd_may_have_ended();
                 if engine.ensure_user().await.is_err() {
                     continue;
                 }
@@ -578,6 +597,7 @@ impl Engine {
     }
 
     fn apply_capabilities(&self, caps: &serde_json::Value) {
+        self.apply_dnd_capabilities(caps);
         if let Some(can) = caps.pointer("/capabilities/spreed/config/conversations/can-create").and_then(|v| v.as_bool()) {
             if self.can_create.swap(can, Ordering::Relaxed) != can {
                 self.cache.set_meta("can_create", can.to_string());
@@ -927,7 +947,7 @@ impl Engine {
 
     /// Conversations fresh from the server: announce the ones with a new message.
     fn notices_from_server(&self, rooms: &[Room], all: bool) {
-        let quiet = self.quiet.load(Ordering::Relaxed);
+        let quiet = self.dnd().on;
         let scan = self
             .notices
             .lock()
@@ -997,17 +1017,9 @@ impl Engine {
         }
     }
 
-    /// The user's own status, for "do not disturb". Unknown (no status app, offline)
-    /// keeps the last answer.
-    pub(crate) async fn refresh_status(&self) {
-        if let Ok(status) = self.client.user_status().await {
-            self.quiet.store(status == "dnd", Ordering::Relaxed);
-        }
-    }
-
     /// "Do not disturb" applies to this conversation: no notice, no ringing.
     pub(crate) fn hushed(&self, token: &str) -> bool {
-        self.quiet.load(Ordering::Relaxed) && !self.state_room(token).is_some_and(|r| r.is_important)
+        self.dnd().on && !self.state_room(token).is_some_and(|r| r.is_important)
     }
 
     /// notify_push says there is a new notification: fetch what changed now instead of
@@ -1999,6 +2011,7 @@ impl Engine {
                 && matches!(r.room_type, RoomType::Group | RoomType::Public),
             has_call: r.has_call,
             notification_level: effective_notification_level(r.notification_level, r.room_type),
+            is_important: r.is_important,
             avatar_version: r.avatar_version.clone(),
             has_custom_avatar: r.is_custom_avatar,
             is_moderator: matches!(r.participant_type, 1 | 2 | 6),

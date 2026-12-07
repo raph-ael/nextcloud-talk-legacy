@@ -240,6 +240,8 @@ object TalkIcons {
         "M17.34 20l-3.54-3.54 1.41-1.41 2.12 2.12 4.24-4.24L23 14.34 17.34 20zM12 17c0-3.87 3.13-7 7-7 1.08 0 2.09.25 " +
             "3 .68V4c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v18l4-4h6c0-.17.01-.33.02-.5-.01-.16-.02-.33-.02-.5z",
     )
+    /** „Nicht stören“ (docs/do-not-disturb.md): the app's own moon, as on the desktop. */
+    val Moon = icon("Moon", "M20.5 15A9 9 0 0 1 9 3.5a9 9 0 1 0 11.5 11.5z")
 
     private fun icon(name: String, path: String): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)

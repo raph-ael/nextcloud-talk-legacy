@@ -14,6 +14,7 @@
 //!
 //! - [`push`]: push notifications (device key, registration, decryption)
 //! - [`accounts`]: several accounts side by side (identity, badge)
+//! - [`dnd`]: "do not disturb" and the working hours
 //! - [`notices`]: which conversations deserve a notification
 
 pub mod accounts;
@@ -22,6 +23,7 @@ pub(crate) mod cache;
 pub mod client;
 pub mod connection;
 pub mod contact;
+pub mod dnd;
 pub mod engine;
 pub mod error;
 pub mod folders;
@@ -49,6 +51,7 @@ pub use client::{
 };
 pub use connection::ConnectionState;
 pub use contact::{ContactAddress, ContactCard, ContactValue};
+pub use dnd::{DndScheduleView, DndView, UserStatus, WorkingHours, dnd_error_text};
 pub use engine::{
     ChatPage, Engine, Event, EventSink, MessageOp, MessageView, ReactionView, ReplyPreview, RoomView, message_error_text,
     reaction_error_text,

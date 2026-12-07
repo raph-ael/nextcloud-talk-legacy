@@ -42,7 +42,8 @@ final class SettingsMenuTests: XCTestCase {
     }
 
     private func menu(_ name: String) {
-        row(name).press(forDuration: 1.2)
+        // Long enough for a busy Mac: there a shorter one arrives as a tap.
+        row(name).press(forDuration: 3)
         XCTAssertTrue(app.buttons["Benachrichtigungen"].waitForExistence(timeout: 5), "no chat menu for \(name)")
     }
 

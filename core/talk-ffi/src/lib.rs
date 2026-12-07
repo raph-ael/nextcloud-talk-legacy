@@ -338,6 +338,8 @@ pub struct RoomView {
     /// 1 always, 2 mentions only, 3 never (the server default is resolved: 1 in
     /// one-to-one chats, 2 in groups).
     pub notification_level: u8,
+    /// Notifies and rings also during "Nicht stören" (docs/do-not-disturb.md).
+    pub is_important: bool,
     pub avatar_version: String,
     /// A picture was set (it can be removed). docs/groups.md
     pub has_custom_avatar: bool,
@@ -374,6 +376,7 @@ impl From<core::RoomView> for RoomView {
             can_delete_others: r.can_delete_others,
             has_call: r.has_call,
             notification_level: r.notification_level,
+            is_important: r.is_important,
             avatar_version: r.avatar_version,
             has_custom_avatar: r.has_custom_avatar,
             is_moderator: r.is_moderator,
@@ -541,6 +544,58 @@ fn open_result(r: core::Result<String>, op: core::GroupOp) -> OpenResult {
         Ok(token) => OpenResult { token: Some(token), error: None },
         Err(e) => OpenResult { token: None, error: Some(core::group_error_text(op, &e)) },
     }
+}
+
+/// "Nicht stören" of the account (docs/do-not-disturb.md).
+#[derive(uniffi::Record, Clone)]
+pub struct DndView {
+    /// The server has a user status: show "Nicht stören".
+    pub supported: bool,
+    /// Show "Auch bei „Nicht stören““ in the chat menu.
+    pub important_supported: bool,
+    pub on: bool,
+    /// Unix seconds; `None` while on: until switched off, or `by_schedule`.
+    pub until: Option<i64>,
+    /// On because of the working hours.
+    pub by_schedule: bool,
+}
+
+impl From<core::DndView> for DndView {
+    fn from(d: core::DndView) -> Self {
+        Self {
+            supported: d.supported,
+            important_supported: d.important_supported,
+            on: d.on,
+            until: d.until,
+            by_schedule: d.by_schedule,
+        }
+    }
+}
+
+/// "Nur in der Arbeitszeit benachrichtigen".
+#[derive(uniffi::Record, Clone)]
+pub struct DndScheduleView {
+    /// `None`: the server does not tell. Show the link instead of the switch.
+    pub on: Option<bool>,
+    /// `MO` to `SU`.
+    pub days: Vec<String>,
+    /// Minutes since midnight.
+    pub from: u16,
+    pub to: u16,
+    /// The hours on the server are finer: show the link, not the editor.
+    pub custom: bool,
+    /// The page of Nextcloud with these settings.
+    pub url: String,
+}
+
+impl From<core::DndScheduleView> for DndScheduleView {
+    fn from(s: core::DndScheduleView) -> Self {
+        Self { on: s.on, days: s.hours.days, from: s.hours.from, to: s.hours.to, custom: s.custom, url: s.url }
+    }
+}
+
+fn dnd_err(r: core::Result<()>) -> Option<String> {
+    r.err().map(|e| core::dnd_error_text(&e))
 }
 
 fn group_err(r: core::Result<()>, op: core::GroupOp) -> Option<String> {
@@ -955,6 +1010,8 @@ pub enum CoreEvent {
     MessageNotices { items: Vec<MessageNotice>, since_start: bool },
     /// The notifications of these conversations are obsolete: read, archived or gone.
     NoticesCleared { tokens: Vec<String> },
+    /// "Nicht stören" changed, here or elsewhere (docs/do-not-disturb.md).
+    DndChanged { dnd: DndView },
 }
 
 impl From<core::Event> for CoreEvent {
@@ -1018,6 +1075,7 @@ impl From<core::Event> for CoreEvent {
                 since_start,
             },
             core::Event::NoticesCleared { tokens } => Self::NoticesCleared { tokens },
+            core::Event::DndChanged { dnd } => Self::DndChanged { dnd: dnd.into() },
         }
     }
 }
@@ -1490,6 +1548,36 @@ impl TalkSession {
     /// 1 all messages, 2 mentions only, 3 off (chat menu and group settings).
     pub async fn set_notification_level(&self, token: String, level: u8) -> Option<String> {
         group_err(self.engine.set_notification_level(&token, level).await, core::GroupOp::Mute)
+    }
+
+    /// "Nicht stören" (docs/do-not-disturb.md). Again on `DndChanged`.
+    pub fn dnd(&self) -> DndView {
+        self.engine.dnd().into()
+    }
+
+    /// On until `until` (unix seconds), or until it is switched off (`None`).
+    pub async fn set_dnd(&self, until: Option<i64>) -> Option<String> {
+        dnd_err(self.engine.set_dnd(until).await)
+    }
+
+    pub async fn clear_dnd(&self) -> Option<String> {
+        dnd_err(self.engine.clear_dnd().await)
+    }
+
+    /// "Nur in der Arbeitszeit benachrichtigen", from the server: for the page that shows it.
+    pub async fn dnd_schedule(&self) -> Result<DndScheduleView, CoreError> {
+        Ok(self.engine.dnd_schedule().await?.into())
+    }
+
+    /// `days`: `MO` to `SU`; `from` and `to` in minutes since midnight; `timezone`: of the
+    /// device ("Europe/Berlin").
+    pub async fn set_dnd_schedule(&self, on: bool, days: Vec<String>, from: u16, to: u16, timezone: String) -> Option<String> {
+        dnd_err(self.engine.set_dnd_schedule(on, &core::WorkingHours { days, from, to }, &timezone).await)
+    }
+
+    /// "Auch bei „Nicht stören““ (chat menu).
+    pub async fn set_important(&self, token: String, on: bool) -> Option<String> {
+        dnd_err(self.engine.set_important(&token, on).await)
     }
 
     /// Ask when "Gruppe verlassen" is tapped: `true` → "Neuen Moderator wählen" first.

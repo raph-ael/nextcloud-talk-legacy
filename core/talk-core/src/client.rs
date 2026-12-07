@@ -18,6 +18,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
+use crate::dnd::UserStatus;
 use crate::error::{Error, Result};
 use crate::models::{ChatMessage, GeoLocation, Reactions, Room, SignalingSettings};
 
@@ -1236,12 +1237,109 @@ impl TalkClient {
         Ok((status, env.ocs.data))
     }
 
-    /// The user's own status: `online`, `away`, `dnd`, `invisible` or `offline`. Fails
-    /// when the server has no user status app.
-    pub async fn user_status(&self) -> Result<String> {
-        let rb = self.request(Method::GET, "/ocs/v2.php/apps/user_status/api/v1/user_status");
-        let (data, _) = self.ocs::<serde_json::Value>(rb).await?;
-        Ok(data["status"].as_str().unwrap_or_default().to_string())
+    // --- own status and working hours (docs/do-not-disturb.md) ---------------------
+
+    /// The user's own status. [`Error::NotFound`] when there never was one, or when the
+    /// server has no user status app.
+    pub async fn user_status(&self) -> Result<UserStatus> {
+        let (data, _) = self.ocs::<serde_json::Value>(self.request(Method::GET, USER_STATUS)).await?;
+        let text = |key: &str| data[key].as_str().filter(|v| !v.is_empty()).map(str::to_string);
+        Ok(UserStatus {
+            status: text("status").unwrap_or_default(),
+            message_id: text("messageId"),
+            message: text("message"),
+            icon: text("icon"),
+            clear_at: data["clearAt"].as_i64(),
+        })
+    }
+
+    pub async fn set_user_status(&self, status: &str) -> Result<()> {
+        let rb = self
+            .request(Method::PUT, &format!("{USER_STATUS}/status"))
+            .json(&serde_json::json!({ "statusType": status }));
+        self.ocs::<serde_json::Value>(rb).await?;
+        Ok(())
+    }
+
+    /// At `clear_at` the server clears the message and the status.
+    pub async fn set_status_message(&self, icon: Option<&str>, message: Option<&str>, clear_at: Option<i64>) -> Result<()> {
+        let rb = self
+            .request(Method::PUT, &format!("{USER_STATUS}/message/custom"))
+            .json(&serde_json::json!({ "statusIcon": icon, "message": message, "clearAt": clear_at }));
+        self.ocs::<serde_json::Value>(rb).await?;
+        Ok(())
+    }
+
+    pub async fn clear_status_message(&self) -> Result<()> {
+        self.ocs::<serde_json::Value>(self.request(Method::DELETE, &format!("{USER_STATUS}/message"))).await?;
+        Ok(())
+    }
+
+    /// Back to the status before the server's own one with this message.
+    pub async fn revert_status(&self, message_id: &str) -> Result<()> {
+        let rb = self.request(Method::DELETE, &format!("{USER_STATUS}/revert/{}", encode_segment(message_id)));
+        self.ocs::<serde_json::Value>(rb).await?;
+        Ok(())
+    }
+
+    fn inbox(&self, method: &[u8], user_id: &str, body: String) -> RequestBuilder {
+        let url = format!("{}/remote.php/dav/calendars/{}/inbox", self.account.server, encode_segment(user_id));
+        self.http()
+            .request(Method::from_bytes(method).unwrap(), url)
+            .basic_auth(&self.account.user, Some(&self.account.app_password))
+            .header("Depth", "0")
+            .header(header::CONTENT_TYPE, "application/xml; charset=utf-8")
+            .body(body)
+    }
+
+    /// The working hours as iCalendar; empty when none are set.
+    pub async fn availability(&self, user_id: &str) -> Result<String> {
+        let body = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><c:calendar-availability xmlns:c="urn:ietf:params:xml:ns:caldav"/></d:prop></d:propfind>"#;
+        let xml = check(self.inbox(b"PROPFIND", user_id, body.into()).send().await?).await?.text().await?;
+        Ok(availability_text(&xml))
+    }
+
+    pub async fn set_availability(&self, user_id: &str, ical: &str) -> Result<()> {
+        let body = format!(
+            r#"<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><c:calendar-availability xmlns:c="urn:ietf:params:xml:ns:caldav">{ical}</c:calendar-availability></d:prop></d:set></d:propertyupdate>"#
+        );
+        let xml = check(self.inbox(b"PROPPATCH", user_id, body).send().await?).await?.text().await?;
+        // 207: the answer for the property is inside.
+        if xml.contains(" 200 OK") {
+            Ok(())
+        } else {
+            Err(Error::Decode("working hours not saved".into()))
+        }
+    }
+
+    pub fn availability_url(&self) -> String {
+        format!("{}/index.php/settings/user/availability", self.account.server)
+    }
+
+    /// Whether the server switches to "do not disturb" outside the working hours. There is
+    /// no API to read it, only the start value of its settings page; `None` without it.
+    pub async fn status_automation(&self) -> Result<Option<bool>> {
+        let page = self.request(Method::GET, "/index.php/settings/user/availability").header(header::ACCEPT, "text/html");
+        Ok(automation_value(&check(page.send().await?).await?.text().await?))
+    }
+
+    /// Switching it on also makes the server look at the hours again.
+    pub async fn set_status_automation(&self, on: bool) -> Result<()> {
+        let path = "/ocs/v2.php/apps/provisioning_api/api/v1/config/users/dav/user_status_automation";
+        let rb = if on {
+            self.request(Method::POST, path).json(&serde_json::json!({ "configValue": "yes" }))
+        } else {
+            self.request(Method::DELETE, path)
+        };
+        self.ocs::<serde_json::Value>(rb).await?;
+        Ok(())
+    }
+
+    /// Important on (`POST`) or off (`DELETE`): notifies also during "do not disturb".
+    pub async fn set_important(&self, token: &str, on: bool) -> Result<()> {
+        let method = if on { Method::POST } else { Method::DELETE };
+        self.ocs::<serde_json::Value>(self.request(method, &format!("{SPREED}/v4/room/{token}/important"))).await?;
+        Ok(())
     }
 
     /// Asks the server to send a test push to this user's devices (capability `test-push`).
@@ -1309,6 +1407,7 @@ const STALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// After the last byte, the server must answer within this time.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(180);
 
+const USER_STATUS: &str = "/ocs/v2.php/apps/user_status/api/v1/user_status";
 const PROPFIND_LENGTH: &str = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>"#;
 
 fn propfind() -> Method {
@@ -1452,6 +1551,35 @@ fn encode_path(path: &str) -> String {
 }
 
 /// Percent-encodes one URL path segment (everything except RFC 3986 unreserved characters).
+/// The content of `calendar-availability` in a PROPFIND answer.
+fn availability_text(xml: &str) -> String {
+    let inner = || {
+        let rest = &xml[xml.find("calendar-availability")?..];
+        let (tag, rest) = rest.split_once('>')?;
+        if tag.ends_with('/') {
+            return None;
+        }
+        Some(rest.split_once("</")?.0)
+    };
+    let text = inner().unwrap_or_default().trim();
+    if let Some(raw) = text.strip_prefix("<![CDATA[") {
+        return raw.trim_end_matches("]]>").to_string();
+    }
+    text.replace("&#13;", "\r").replace("&#xD;", "\r").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+}
+
+/// The start value `user_status_automation` (Base64 of `"yes"` or `"no"` in JSON).
+fn automation_value(html: &str) -> Option<bool> {
+    use base64::Engine as _;
+    let rest = html.split_once("initial-state-dav-user_status_automation")?.1;
+    let value = rest.split_once("value=\"")?.1.split_once('"')?.0;
+    match base64::engine::general_purpose::STANDARD.decode(value).ok()?.as_slice() {
+        b"\"yes\"" => Some(true),
+        b"\"no\"" => Some(false),
+        _ => None,
+    }
+}
+
 fn encode_segment(seg: &str) -> String {
     let mut out = String::with_capacity(seg.len());
     for b in seg.bytes() {
@@ -1467,6 +1595,21 @@ fn encode_segment(seg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn working_hours_answers() {
+        let xml = |inner: &str| format!("<d:multistatus><d:response><d:prop>{inner}</d:prop></d:response></d:multistatus>");
+        assert_eq!(availability_text(&xml("<cal:calendar-availability/>")), "");
+        let text = xml("<cal:calendar-availability>BEGIN:X&#13;\nA:&amp;lt;\n</cal:calendar-availability>");
+        assert_eq!(availability_text(&text), "BEGIN:X\r\nA:&lt;");
+        assert_eq!(availability_text(&xml("<c:calendar-availability xmlns:c=\"x\"><![CDATA[A]]></c:calendar-availability>")), "A");
+
+        let page = |v: &str| format!(r#"<input type="hidden" id="initial-state-dav-user_status_automation" value="{v}">"#);
+        assert_eq!(automation_value(&page("Im5vIg==")), Some(false));
+        assert_eq!(automation_value(&page("InllcyI=")), Some(true));
+        assert_eq!(automation_value(&page("")), None);
+        assert_eq!(automation_value("<html>Anmelden</html>"), None);
+    }
 
     #[test]
     fn numbering_and_encoding() {

@@ -10,6 +10,7 @@ import type {
   AroundResult,
   ChatPage,
   ConnectionState,
+  DndView,
   FolderView,
   MentionPick,
   MessageView,
@@ -142,6 +143,8 @@ export interface State {
   jump: Jump | null
   /** „Sortierung“ of the account shown (docs/folders.md); follows `roomsChanged`. */
   sortOrder: SortOrder
+  /** „Nicht stören“ of the account shown (docs/do-not-disturb.md). */
+  dnd: DndView
   unreadLine: UnreadLine | null
   /** Counts notification clicks on the chat that is open already: it places itself again. */
   reopened: number
@@ -149,7 +152,9 @@ export interface State {
   settings: SettingsPage | null
 }
 
-export type SettingsPage = 'general' | 'appearance' | 'media' | 'notifications' | 'folders' | 'about'
+export type SettingsPage = 'general' | 'appearance' | 'media' | 'dnd' | 'notifications' | 'folders' | 'about'
+
+const NO_DND: DndView = { supported: false, importantSupported: false, on: false, until: null, bySchedule: false }
 
 let state: State = {
   session: 'loading',
@@ -177,6 +182,7 @@ let state: State = {
   searchFocus: 0,
   jump: null,
   sortOrder: 'activity',
+  dnd: NO_DND,
   unreadLine: null,
   reopened: 0,
   settings: null,
@@ -202,6 +208,7 @@ const EMPTY = {
   hit: null,
   jump: null,
   sortOrder: 'activity',
+  dnd: NO_DND,
   unreadLine: null,
 } satisfies Partial<State>
 
@@ -365,6 +372,11 @@ export async function showMention(token: string): Promise<void> {
 
 // --- event handling ---------------------------------------------------------------
 
+async function loadDnd(account: string): Promise<void> {
+  const dnd = await window.talk.dnd().catch(() => null)
+  if (dnd && state.account?.id === account) set({ dnd })
+}
+
 export function handleEvent(e: TalkEvent): void {
   switch (e.type) {
     case 'session':
@@ -382,6 +394,7 @@ export function handleEvent(e: TalkEvent): void {
         resetSearch()
         setConnection(e.connection, { ...EMPTY, session: 'ready', account: e.account, rooms: e.rooms ?? [], adding: false })
         void refreshSections()
+        void loadDnd(e.account.id)
         if (!e.rooms) void window.talk.rooms().then((rooms) => set({ rooms }))
       }
       break
@@ -393,6 +406,9 @@ export function handleEvent(e: TalkEvent): void {
       break
     case 'roomsChanged':
       roomsChanged(e.rooms)
+      break
+    case 'dndChanged':
+      set({ dnd: e.dnd })
       break
     case 'participantsChanged':
       participantListeners.forEach((l) => l(e.token))
@@ -822,6 +838,7 @@ export async function boot(): Promise<void> {
   }
   setConnection(shown.connection, { session: 'ready', account: shown.account, rooms: shown.rooms })
   void refreshSections()
+  void loadDnd(accountId())
 }
 
 /** The unread line of a chat that opens now, from what the chat list knows about it. */

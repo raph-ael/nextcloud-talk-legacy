@@ -52,7 +52,8 @@ pub async fn capabilities(AxState(app): S) -> Response {
     ocs(json!({
         "version": { "major": 31, "minor": 0, "micro": 0, "string": "31.0.0", "edition": "", "extendedSupport": false },
         "capabilities": {
-            "core": { "pollinterval": 60, "webdav-root": "remote.php/webdav", "reference-api": false },
+            "core": { "pollinterval": 60, "webdav-root": "remote.php/webdav", "reference-api": false, "user": { "language": "de", "locale": "de_DE", "timezone": "Europe/Berlin" } },
+            "user_status": { "enabled": true, "restore": true, "supports_emoji": true, "supports_busy": true },
             "theming": { "name": "Demo-Cloud", "url": "", "slogan": "", "color": "#4A90E2", "color-text": "#ffffff" },
             "spreed": {
                 "features": [
@@ -62,7 +63,7 @@ pub async fn capabilities(AxState(app): S) -> Response {
                     "rich-object-sharing", "silent-send", "read-only-rooms", "notification-levels",
                     "mention-flag", "last-room-activity", "avatar", "conversation-creation-all",
                     "delete-messages", "delete-messages-unlimited", "edit-messages", "edit-messages-note-to-self",
-                    "chat-get-context", "unified-search"
+                    "chat-get-context", "unified-search", "important-conversations"
                 ],
                 "config": {
                     "attachments": { "allowed": true, "folder": "/Talk" },
@@ -141,11 +142,120 @@ fn iso_utc(ts: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}+00:00", secs / 3600, secs % 3600 / 60, secs % 60)
 }
 
+// --- own status and working hours (docs/do-not-disturb.md) -------------------------------
+
+/// Like Nextcloud: the end clears the status and its message, at the next look at it.
+fn status_json(st: &mut State) -> Response {
+    if st.status_clear_at.is_some_and(|t| t < now()) {
+        st.status = "offline".into();
+        clear_message(st);
+    }
+    ocs(json!({
+        "userId": st.me, "status": st.status, "statusIsUserDefined": true, "messageId": st.status_message_id,
+        "message": st.status_message, "icon": st.status_icon, "clearAt": st.status_clear_at,
+    }))
+}
+
+fn clear_message(st: &mut State) {
+    st.status_message_id = None;
+    st.status_message = None;
+    st.status_icon = None;
+    st.status_clear_at = None;
+}
+
 /// The signed-in user's own status.
 pub async fn user_status(AxState(app): S) -> Response {
-    let st = app.st.lock().unwrap();
-    ocs(json!({ "userId": st.me, "status": st.status, "message": null, "icon": null, "clearAt": null }))
+    status_json(&mut app.st.lock().unwrap())
 }
+
+pub async fn set_user_status(AxState(app): S, p: Params) -> Response {
+    let status = p.str("statusType").unwrap_or_default();
+    if !STATUSES.contains(&status.as_str()) {
+        return bad_request("status");
+    }
+    let mut st = app.st.lock().unwrap();
+    st.status = status;
+    st.status_backup = None;
+    status_json(&mut st)
+}
+
+pub async fn set_status_message(AxState(app): S, p: Params) -> Response {
+    let text = |key: &str| p.str(key).filter(|v| !v.is_empty() && v != "null");
+    let clear_at = p.i64("clearAt");
+    if clear_at.is_some_and(|t| t < now()) {
+        return bad_request("clearAt");
+    }
+    let mut st = app.st.lock().unwrap();
+    clear_message(&mut st);
+    st.status_icon = text("statusIcon");
+    st.status_message = text("message");
+    st.status_clear_at = clear_at;
+    st.status_backup = None;
+    status_json(&mut st)
+}
+
+pub async fn clear_status_message(AxState(app): S) -> Response {
+    clear_message(&mut app.st.lock().unwrap());
+    ocs(json!([]))
+}
+
+pub async fn revert_status(AxState(app): S, Path(id): Path<String>) -> Response {
+    let mut st = app.st.lock().unwrap();
+    if st.status_message_id.as_deref() != Some(id.as_str()) {
+        return ocs(json!([]));
+    }
+    let Some(before) = st.status_backup.take() else { return ocs(json!([])) };
+    st.status = before;
+    clear_message(&mut st);
+    status_json(&mut st)
+}
+
+pub async fn automation_on(AxState(app): S, p: Params) -> Response {
+    if p.str("configValue").as_deref() != Some("yes") {
+        return bad_request("invalid");
+    }
+    app.st.lock().unwrap().status_automation = true;
+    ocs(json!([]))
+}
+
+pub async fn automation_off(AxState(app): S) -> Response {
+    app.st.lock().unwrap().status_automation = false;
+    ocs(json!([]))
+}
+
+/// The settings page: only the start value the clients look for.
+pub async fn availability_page(AxState(app): S) -> Response {
+    let value = if app.st.lock().unwrap().status_automation { "InllcyI=" } else { "Im5vIg==" };
+    let html = format!(r#"<!DOCTYPE html><input type="hidden" id="initial-state-dav-user_status_automation" value="{value}">Verfügbarkeit"#);
+    ([(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response()
+}
+
+/// The calendar inbox: the working hours.
+pub async fn calendar_inbox(AxState(app): S, method: axum::http::Method, body: String) -> Response {
+    let mut st = app.st.lock().unwrap();
+    if method.as_str() == "PROPPATCH" {
+        let inner = body.split_once("calendar-availability").and_then(|(_, r)| r.split_once('>')).and_then(|(_, r)| r.split_once("</"));
+        st.availability = inner.map(|(v, _)| v.to_string()).unwrap_or_default();
+    }
+    let (value, status) = match st.availability.as_str() {
+        "" => ("<cal:calendar-availability/>".to_string(), "404 Not Found"),
+        v => (format!("<cal:calendar-availability>{v}</cal:calendar-availability>"), "200 OK"),
+    };
+    let xml = format!(
+        r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/</d:href><d:propstat><d:prop>{value}</d:prop><d:status>HTTP/1.1 {status}</d:status></d:propstat></d:response></d:multistatus>"#
+    );
+    (StatusCode::MULTI_STATUS, [(axum::http::header::CONTENT_TYPE, "application/xml")], xml).into_response()
+}
+
+pub async fn important_on(AxState(app): S, Path(token): Path<String>) -> Response {
+    room_flag(&app, &token, |r| r.important = true)
+}
+
+pub async fn important_off(AxState(app): S, Path(token): Path<String>) -> Response {
+    room_flag(&app, &token, |r| r.important = false)
+}
+
+const STATUSES: [&str; 6] = ["online", "away", "busy", "dnd", "invisible", "offline"];
 
 /// `GET call/{token}/notification-state`: 201 for a missed call, else 404 (nothing rings
 /// here: the demo has no calls).
@@ -159,12 +269,17 @@ pub async fn call_notification_state(AxState(app): S, Path(token): Path<String>)
 }
 
 /// Test hook: the user's status, e.g. `status=dnd` ("do not disturb") or `status=online`.
+/// With `messageId=availability` as the server sets it at the end of the working hours.
 pub async fn demo_status(AxState(app): S, p: Params) -> Response {
     let status = p.str("status").unwrap_or_default();
-    if !["online", "away", "dnd", "invisible", "offline"].contains(&status.as_str()) {
+    if !STATUSES.contains(&status.as_str()) {
         return bad_request("status");
     }
-    app.st.lock().unwrap().status = status.clone();
+    let mut st = app.st.lock().unwrap();
+    clear_message(&mut st);
+    let before = std::mem::replace(&mut st.status, status.clone());
+    st.status_message_id = p.str("messageId");
+    st.status_backup = st.status_message_id.is_some().then_some(before);
     ocs(json!({ "status": status }))
 }
 
@@ -301,6 +416,7 @@ fn new_room(st: &mut State, kind: u8, name: &str, members: Vec<String>) -> Room 
             .map(|(i, person)| Member { ptype: if i == 0 || kind == 1 { 1 } else { 3 }, attendee_id: id * 100 + i as i64 + 1, person })
             .collect(),
         favorite: false,
+        important: false,
         archived: false,
         notification_level: 0,
         tag_ids: Vec::new(),

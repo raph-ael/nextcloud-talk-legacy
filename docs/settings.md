@@ -25,6 +25,7 @@ Darin liegt „Darstellung“ mit Design und Akzentfarbe. Dazu kommt ein Menü a
 2. **Zeilen** (Symbol links in `muted`, Titel, Pfeil rechts):
    | Zeile | Plattform | Symbol |
    |---|---|---|
+   | Nicht stören (`docs/do-not-disturb.md`) | alle, wenn der Server einen Status kennt | Mond, rechts der Stand |
    | Allgemein | nur Desktop | Zahnrad |
    | Darstellung | alle | Pinsel bzw. Palette |
    | Audio und Video | nur Desktop | Mikrofon |
@@ -319,6 +320,7 @@ Es öffnet sich am Desktop per Rechtsklick auf einen Chat in der Liste, mit der 
 **„Benachrichtigungen ›“:**
 - Eine Auswahl aus „Alle Nachrichten“ (1), „Nur Erwähnungen“ (2) und „Aus“ (3), markiert nach `notificationLevel`.
 - Bei Einzelchats (Raumtyp 1, 5 und 6) fehlt „Nur Erwähnungen“.
+- Darunter, nach einem Trenner, das Häkchen „Auch bei „Nicht stören““ (`docs/do-not-disturb.md`).
 
 **Fehler:** Die Aufrufe geben `null` oder einen deutschen Text zurück, der als Toast erscheint. Favorit und „Als gelesen“ zeigen die Änderung sofort, denn der Kern sendet `RoomsChanged` vor dem Serveraufruf und nimmt die Änderung bei einem Fehler zurück.
 

@@ -70,20 +70,32 @@ struct ChatMenu: View {
         store.menuChange { await $0.setRoomFolders(token: token, ids: ids) }
     }
 
-    /// 1 "Alle Nachrichten", 2 "Nur Erwähnungen" (not in one-to-one chats), 3 "Aus".
+    /// 1 "Alle Nachrichten", 2 "Nur Erwähnungen" (not in one-to-one chats), 3 "Aus"; below
+    /// them the exception from "Nicht stören" (docs/do-not-disturb.md "Ausnahmen").
     private var notifications: some View {
         let direct = [1, 5, 6].contains(room.roomType)
         let levels: [(UInt8, String)] = direct
             ? [(1, "Alle Nachrichten"), (3, "Aus")]
             : [(1, "Alle Nachrichten"), (2, "Nur Erwähnungen"), (3, "Aus")]
-        return Picker(selection: Binding(
-            get: { room.notificationLevel },
-            set: { level in store.menuChange { await $0.setNotificationLevel(token: token, level: level) } }
-        )) {
-            ForEach(levels, id: \.0) { Text($0.1).tag($0.0) }
+        return Menu {
+            Picker(selection: Binding(
+                get: { room.notificationLevel },
+                set: { level in store.menuChange { await $0.setNotificationLevel(token: token, level: level) } }
+            )) {
+                ForEach(levels, id: \.0) { Text($0.1).tag($0.0) }
+            } label: {
+                EmptyView()
+            }
+            .pickerStyle(.inline)
+            if store.dnd.importantSupported {
+                Divider()
+                Toggle("Auch bei „Nicht stören“", isOn: Binding(
+                    get: { (store.room(token) ?? room).isImportant },
+                    set: { on in store.menuChange { await $0.setImportant(token: token, on: on) } }
+                ))
+            }
         } label: {
             Label("Benachrichtigungen", systemImage: "bell")
         }
-        .pickerStyle(.menu)
     }
 }

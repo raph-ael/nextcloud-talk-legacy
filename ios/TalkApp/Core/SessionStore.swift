@@ -176,6 +176,8 @@ final class SessionStore {
     var listPath: [Route] = []
     /// Bumped per conversation on `participantsChanged`: open member lists reload.
     private(set) var participantsVersion: [String: Int] = [:]
+    /// "Nicht stören" of the active account (docs/do-not-disturb.md).
+    private(set) var dnd = DndView.unknown
     /// Finished call recordings (and transcripts, summaries) waiting for "teilen"/"verwerfen".
     private(set) var recordings: [RecordingNotice] = []
     /// Notices whose share/dismiss request is running.
@@ -501,6 +503,7 @@ final class SessionStore {
             roomsEvents &+= 1
             folder = "all"
             recordings = rt.session.recordingNotices()
+            dnd = rt.session.dnd()
             connectionShown = .online
             setConnection(rt.connection)
             if !devRun { AccountList.active = id }
@@ -675,6 +678,7 @@ final class SessionStore {
         chats = [:]
         rooms = []
         recordings = []
+        dnd = .unknown
         recordingBusy = []
         unreadLine = nil
         groupInfoOpen = false
@@ -950,6 +954,9 @@ final class SessionStore {
             break
         case .noticesCleared(let tokens):
             Notifications.removeChats(account: id, legacy: rt.account.dir == Self.legacyDir, tokens: Set(tokens))
+        case .dndChanged(let dnd):
+            // An inactive account's state is read when it becomes active.
+            if active { self.dnd = dnd }
         }
     }
 

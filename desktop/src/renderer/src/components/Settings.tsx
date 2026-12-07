@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AppInfo, MessageSound, SortOrder, UpdateCheck } from '@shared/core'
+import { DndPage, dndLabel, MoonIcon } from './Dnd'
 import { closeSettings, MAX_ACCOUNTS, setSettingsPage, setSortOrder, startAddAccount, useStore, type SettingsPage } from '../store'
 import { toast, useCall } from '../call/store'
 import { chooseCamera, chooseMicrophone, chooseSpeaker } from '../call/devices'
@@ -23,6 +24,7 @@ const TITLES: Record<Exclude<SettingsPage, 'folders'>, string> = {
   general: 'Allgemein',
   appearance: 'Darstellung',
   media: 'Audio und Video',
+  dnd: 'Nicht stören',
   notifications: 'Benachrichtigungen',
   about: 'Über Wolkenfunk',
 }
@@ -36,6 +38,7 @@ const SORTS: { order: SortOrder; label: string }[] = [
 export function Settings() {
   const page = useStore((s) => s.settings) ?? 'appearance'
   const account = useStore((s) => s.account)
+  const dnd = useStore((s) => s.dnd)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -60,7 +63,8 @@ export function Settings() {
     return () => window.removeEventListener('keydown', onKey)
   }, [page])
 
-  const rows: { page: SettingsPage; label: string; icon: ReactNode }[] = [
+  const rows: { page: SettingsPage; label: string; icon: ReactNode; value?: string }[] = [
+    ...(dnd.supported ? [{ page: 'dnd' as const, label: 'Nicht stören', icon: <MoonIcon />, value: dndLabel(dnd) }] : []),
     { page: 'general', label: 'Allgemein', icon: <GearIcon /> },
     { page: 'appearance', label: 'Darstellung', icon: <BrushIcon /> },
     { page: 'media', label: 'Audio und Video', icon: <MicIcon /> },
@@ -98,6 +102,7 @@ export function Settings() {
               >
                 <span className="settings-icon">{r.icon}</span>
                 <span className="settings-text">{r.label}</span>
+                {r.value && <span className="settings-value">{r.value}</span>}
                 <Chevron />
               </button>
             ))}
@@ -122,6 +127,7 @@ export function Settings() {
               {page === 'general' && <GeneralPage />}
               {page === 'appearance' && <AppearancePage />}
               {page === 'media' && <MediaPage />}
+              {page === 'dnd' && <DndPage />}
               {page === 'notifications' && <NotificationsPage />}
               {page === 'about' && <AboutPage />}
             </div>

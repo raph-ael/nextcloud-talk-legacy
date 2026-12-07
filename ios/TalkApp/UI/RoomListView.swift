@@ -251,7 +251,8 @@ struct RoomListView: View {
     }
 
     /// Own avatar (docs/settings.md, docs/accounts.md): one account opens the settings; from
-    /// two on the account menu, with the other accounts' chats with something new.
+    /// two on the account menu, with the other accounts' chats with something new. A moon
+    /// while "Nicht stören" is on (docs/do-not-disturb.md).
     private var ownAvatar: some View {
         let many = store.accounts.count > 1
         let others = many ? store.otherNewChats : 0
@@ -259,13 +260,18 @@ struct RoomListView: View {
             if many { accountMenu = true } else { store.listPath = [.settings] }
         } label: {
             PersonAvatar(name: store.user, userId: store.userId, size: 32)
+                .overlay(alignment: .bottomTrailing) {
+                    // Not below the avatar: the toolbar cuts off what leaves its button.
+                    if store.dnd.on { DndMark().offset(x: 6) }
+                }
                 .padding(.top, 4)
                 .padding(.trailing, 8)
                 .overlay(alignment: .topTrailing) {
                     if others > 0 { CountBadge(count: others, small: true) }
                 }
         }
-        .accessibilityLabel(many ? (others > 0 ? "Konten, Neues in \(others) \(others == 1 ? "Chat" : "Chats")" : "Konten") : "Einstellungen")
+        .accessibilityLabel((many ? (others > 0 ? "Konten, Neues in \(others) \(others == 1 ? "Chat" : "Chats")" : "Konten") : "Einstellungen")
+            + (store.dnd.on ? ", Nicht stören ist an" : ""))
         .accessibilityIdentifier("settings")
     }
 

@@ -83,7 +83,7 @@ fun ChatMenu(sessions: SessionManager, room: RoomView, folder: FolderView?, onDi
                     onGroupSettings = onGroupSettings,
                 )
                 MenuSheet.FOLDERS -> FolderEntries(sessions, room, onNew = { naming = true })
-                MenuSheet.NOTIFICATIONS -> NotificationEntries(room) { level ->
+                MenuSheet.NOTIFICATIONS -> NotificationEntries(sessions, room) { level ->
                     onDismiss()
                     sessions.chatAction { it.setNotificationLevel(room.token, level.toUByte()) }
                 }
@@ -192,8 +192,12 @@ private fun FolderEntries(sessions: SessionManager, room: RoomView, onNew: () ->
     SettingRow(Icons.Filled.Add, "Ordner erstellen …", onClick = onNew)
 }
 
+/**
+ * The levels, and below a divider the exception from „Nicht stören“ (docs/do-not-disturb.md
+ * „Ausnahmen“): a tap toggles it and the sheet stays open.
+ */
 @Composable
-private fun NotificationEntries(room: RoomView, onPick: (Int) -> Unit) {
+private fun NotificationEntries(sessions: SessionManager, room: RoomView, onPick: (Int) -> Unit) {
     val current = room.notificationLevel.toInt()
     val levels = if (isOneToOne(room)) listOf(1, 3) else listOf(1, 2, 3)
     SheetTitle("Benachrichtigungen")
@@ -212,6 +216,24 @@ private fun NotificationEntries(room: RoomView, onPick: (Int) -> Unit) {
                 Text(notificationLabel(level), style = ListType.title)
             }
         }
+    }
+    if (!remember(room.token) { sessions.importantSupported() }) return
+    HorizontalDivider(Modifier.padding(vertical = 4.dp), color = LocalTalkColors.current.chip)
+    // The core shows the change at once and takes it back on an error.
+    val important = room.isImportant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(value = important, role = Role.Checkbox) {
+                sessions.chatAction { it.setImportant(room.token, !important) }
+            }
+            .padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Auch bei „Nicht stören“", style = ListType.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(16.dp))
+        Checkbox(checked = important, onCheckedChange = null)
     }
 }
 

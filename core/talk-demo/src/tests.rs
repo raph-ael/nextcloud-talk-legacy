@@ -2009,3 +2009,96 @@ async fn sending_without_sync() {
     engine.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// docs/do-not-disturb.md end to end: by hand with and without an end, by the working
+/// hours, and the chat that may disturb.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn do_not_disturb() {
+    let server = serve_from(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures-b"))).await;
+    let account = Account { server: server.clone(), user: "demo".into(), app_password: "demo".into() };
+    let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+    let engine = Engine::new(TalkClient::new(account, Platform::Cli).unwrap(), sink.clone(), None);
+    let post = |path: &'static str, form: Vec<(&'static str, &'static str)>| {
+        let url = format!("{server}{path}");
+        async move { assert!(reqwest::Client::new().post(url).form(&form).send().await.unwrap().status().is_success()) }
+    };
+    let now = || chrono::Utc::now().timestamp();
+    engine.start().await.unwrap();
+    let d = engine.dnd();
+    assert!(d.supported && d.important_supported && !d.on, "{d:?}");
+
+    // With an end; an own status message stays until then.
+    let client = engine.client();
+    client.set_status_message(Some("🏡"), Some("Homeoffice"), None).await.unwrap();
+    let end = now() + 2;
+    engine.set_dnd(Some(end)).await.unwrap();
+    assert_eq!((engine.dnd().on, engine.dnd().until), (true, Some(end)));
+    assert!(sink.0.lock().unwrap().iter().any(|e| matches!(e, Event::DndChanged { dnd } if dnd.on)));
+    assert_eq!(client.user_status().await.unwrap().message.as_deref(), Some("Homeoffice"));
+    tokio::time::sleep(Duration::from_millis(3200)).await;
+    assert!(!engine.dnd().on, "the end passed without asking the server");
+    // ... and the room loop tells the platform so, with or without a connection.
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert!(matches!(sink.0.lock().unwrap().iter().rev().find_map(|e| match e {
+        Event::DndChanged { dnd } => Some(dnd.on),
+        _ => None,
+    }), Some(false)));
+    engine.refresh_rooms(true).await.unwrap();
+    assert_eq!(client.user_status().await.unwrap().status, "offline");
+    assert!(sink.0.lock().unwrap().iter().any(|e| matches!(e, Event::DndChanged { dnd } if dnd.supported && !dnd.on)));
+
+    // An end in the past is refused, and nothing endless stays behind.
+    assert!(engine.set_dnd(Some(now() - 60)).await.is_err());
+    assert!(!engine.dnd().on);
+
+    // Without an end: an older end does not cut it short.
+    engine.set_dnd(Some(now() + 600)).await.unwrap();
+    engine.set_dnd(None).await.unwrap();
+    assert_eq!((engine.dnd().on, engine.dnd().until), (true, None));
+
+    // Only the chat that may disturb announces.
+    engine.set_important("mira", true).await.unwrap();
+    assert!(engine.rooms().iter().any(|r| r.token == "mira" && r.is_important));
+    announced(&sink);
+    post("/demo/incoming", vec![("token", "clara"), ("text", "Hallo")]).await;
+    post("/demo/incoming", vec![("token", "mira"), ("text", "Hallo")]).await;
+    engine.refresh_rooms(true).await.unwrap();
+    assert_eq!(announced(&sink).0, ["mira"]);
+    engine.clear_dnd().await.unwrap();
+    assert!(!engine.dnd().on);
+    assert_eq!(client.user_status().await.unwrap().status, "online");
+
+    // The end of the working hours: off by hand brings back what was before.
+    client.set_user_status("away").await.unwrap();
+    post("/demo/status", vec![("status", "dnd"), ("messageId", "availability")]).await;
+    engine.refresh_rooms(true).await.unwrap();
+    assert!(engine.dnd().by_schedule);
+    engine.clear_dnd().await.unwrap();
+    let status = client.user_status().await.unwrap();
+    assert_eq!((status.status.as_str(), status.message_id), ("away", None));
+
+    // The schedule: a suggestion first, then what was saved; off ends the silence at once.
+    let s = engine.dnd_schedule().await.unwrap();
+    assert_eq!((s.on, s.custom, s.hours.days.len(), s.hours.from, s.hours.to), (Some(false), false, 5, 480, 1020));
+    let hours = talk_core::WorkingHours { days: vec!["MO".into(), "TH".into()], from: 540, to: 930 };
+    engine.set_dnd_schedule(true, &hours, "Europe/Berlin").await.unwrap();
+    let s = engine.dnd_schedule().await.unwrap();
+    assert_eq!((s.on, s.custom, &s.hours), (Some(true), false, &hours));
+    post("/demo/status", vec![("status", "dnd"), ("messageId", "availability")]).await;
+    engine.set_dnd_schedule(false, &hours, "").await.unwrap();
+    assert!(!engine.dnd().on);
+    assert_eq!(engine.dnd_schedule().await.unwrap().on, Some(false));
+
+    // Finer hours from Nextcloud are never overwritten.
+    let me = engine.user_id();
+    let block = |from: &str, to: &str| {
+        format!("BEGIN:AVAILABLE\r\nDTSTART:20261207T{from}00\r\nDTEND:20261207T{to}00\r\nRRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:AVAILABLE\r\n")
+    };
+    let fine = block("0800", "1200") + &block("1300", "1700");
+    client.set_availability(&me, &fine).await.unwrap();
+    assert!(engine.dnd_schedule().await.unwrap().custom);
+    engine.set_dnd_schedule(true, &hours, "Europe/Berlin").await.unwrap();
+    assert_eq!(client.availability(&me).await.unwrap(), fine.trim_end());
+    assert_eq!(engine.dnd_schedule().await.unwrap().on, Some(true));
+    engine.shutdown();
+}

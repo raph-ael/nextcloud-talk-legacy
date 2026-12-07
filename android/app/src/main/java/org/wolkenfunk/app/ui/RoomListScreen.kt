@@ -243,7 +243,7 @@ fun RoomListScreen(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Suche schließen")
                         }
                     } else {
-                        OwnAvatarButton(sessions, state, onSettings = onSettings, onAccounts = { accountMenu = true })
+                        OwnAvatarButton(sessions, state, scrolled, onSettings = onSettings, onAccounts = { accountMenu = true })
                     }
                 },
                 actions = {

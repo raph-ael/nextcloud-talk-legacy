@@ -4,6 +4,7 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 import type { AccountRow } from '@shared/core'
+import { DndMark } from './Dnd'
 import { MAX_ACCOUNTS, openSettings, startAddAccount, switchAccount, useStore } from '../store'
 import { toast, useCall } from '../call/store'
 import { Avatar } from './Avatar'
@@ -48,6 +49,7 @@ export function chooseAccount(a: AccountRow, active: boolean, locked: boolean): 
 export function OwnAvatar() {
   const account = useStore((s) => s.account)
   const accounts = useStore((s) => s.accounts)
+  const quiet = useStore((s) => s.dnd.on) ? ', Nicht stören ist an' : ''
   const locked = useSwitchLocked()
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -58,8 +60,9 @@ export function OwnAvatar() {
 
   if (!several) {
     return (
-      <button className="own-avatar" aria-label="Einstellungen" title={`Einstellungen (${MOD},)`} onClick={() => openSettings()}>
+      <button className="own-avatar" aria-label={`Einstellungen${quiet}`} title={`Einstellungen (${MOD},)${quiet}`} onClick={() => openSettings()}>
         <Avatar name={account?.name ?? '?'} userId={account?.userId} size={28} />
+        <DndMark />
       </button>
     )
   }
@@ -102,16 +105,17 @@ export function OwnAvatar() {
       <button
         ref={button}
         className="own-avatar"
-        aria-label={others > 0 ? `Konten, Neues in ${others === 1 ? '1 Chat' : `${others} Chats`}` : 'Konten'}
+        aria-label={(others > 0 ? `Konten, Neues in ${others === 1 ? '1 Chat' : `${others} Chats`}` : 'Konten') + quiet}
         aria-haspopup="menu"
         aria-expanded={!!menu}
-        title="Konten"
+        title={`Konten${quiet}`}
         onClick={() => {
           if (menu) close()
           else if (performance.now() - closedAt.current > 300) open()
         }}
       >
         <Avatar name={account?.name ?? '?'} userId={account?.userId} size={28} />
+        <DndMark />
         {others > 0 && (
           <span className="avatar-badge" aria-hidden>
             {countLabel(others)}

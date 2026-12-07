@@ -849,16 +849,30 @@ function ChatMenu({
   items.push({
     kind: 'submenu',
     label: 'Benachrichtigungen',
-    items: LEVELS.filter((l) => !(oneToOne && l.level === 2)).map(
-      (l): MenuItem => ({
-        kind: 'radio',
-        label: l.label,
-        checked: room.notificationLevel === l.level,
-        onSelect: () => {
-          if (room.notificationLevel !== l.level) report(window.talk.setNotificationLevel(token, l.level))
-        },
-      }),
-    ),
+    items: [
+      ...LEVELS.filter((l) => !(oneToOne && l.level === 2)).map(
+        (l): MenuItem => ({
+          kind: 'radio',
+          label: l.label,
+          checked: room.notificationLevel === l.level,
+          onSelect: () => {
+            if (room.notificationLevel !== l.level) report(window.talk.setNotificationLevel(token, l.level))
+          },
+        }),
+      ),
+      // docs/do-not-disturb.md „Ausnahmen“
+      ...(getState().dnd.importantSupported
+        ? ([
+            { kind: 'separator' },
+            {
+              kind: 'check',
+              label: 'Auch bei „Nicht stören“',
+              checked: room.isImportant,
+              onSelect: () => report(window.talk.setImportant(token, !room.isImportant)),
+            },
+          ] satisfies MenuItem[])
+        : []),
+    ],
   })
   if (isGroupRoom(room))
     items.push({

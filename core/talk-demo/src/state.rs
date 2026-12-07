@@ -110,6 +110,7 @@ pub struct Room {
     pub groups: Vec<Circle>,
     pub teams: Vec<Circle>,
     pub favorite: bool,
+    pub important: bool,
     pub archived: bool,
     pub notification_level: u8,
     pub tag_ids: Vec<String>,
@@ -207,6 +208,18 @@ pub struct CallNotice {
 pub struct State {
     /// The signed-in user's status (`online`, `dnd`, ...).
     pub status: String,
+    /// Its message and when the server clears both.
+    pub status_message_id: Option<String>,
+    pub status_message: Option<String>,
+    pub status_icon: Option<String>,
+    pub status_clear_at: Option<i64>,
+    /// The status before one the server set itself (working hours).
+    pub status_backup: Option<String>,
+    /// The working hours (iCalendar, XML-escaped as it came) and whether the server
+    /// switches to "do not disturb" outside of them (it does not do it here, see
+    /// `demo_status`).
+    pub availability: String,
+    pub status_automation: bool,
     pub call_notices: Vec<CallNotice>,
     pub me: String,
     pub people: Vec<Person>,
@@ -461,6 +474,13 @@ impl State {
 
         let mut st = State {
             status: "online".into(),
+            status_message_id: None,
+            status_message: None,
+            status_icon: None,
+            status_clear_at: None,
+            status_backup: None,
+            availability: String::new(),
+            status_automation: false,
             call_notices: Vec::new(),
             me: people.me.clone(),
             people: Vec::new(),
@@ -570,6 +590,7 @@ impl State {
             groups: fx.groups.clone(),
             teams: fx.teams.clone(),
             favorite: fx.favorite,
+            important: false,
             archived: fx.archived,
             notification_level: fx.notify,
             tag_ids: categories
@@ -979,7 +1000,7 @@ impl State {
             "callStartTime": 0,
             "sessionId": "0",
             "lastPing": 0,
-            "isImportant": false,
+            "isImportant": r.important,
             "isSensitive": false,
             "tagIds": r.tag_ids,
         })

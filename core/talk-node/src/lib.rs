@@ -36,6 +36,10 @@ fn group_err(r: core::Result<()>, op: core::GroupOp) -> Option<String> {
     r.err().map(|e| core::group_error_text(op, &e))
 }
 
+fn dnd_err(r: core::Result<()>) -> Option<String> {
+    r.err().map(|e| core::dnd_error_text(&e))
+}
+
 fn folder_err(r: core::Result<()>, op: core::FolderOp) -> Option<String> {
     r.err().map(|e| core::folder_error_text(op, &e))
 }
@@ -642,6 +646,43 @@ impl TalkSession {
     #[napi]
     pub async fn set_notification_level(&self, token: String, level: u8) -> Option<String> {
         group_err(self.engine.set_notification_level(&token, level).await, core::GroupOp::Mute)
+    }
+
+    // --- "Nicht stören" (docs/do-not-disturb.md) ---
+
+    /// `DndView`. Again on `dndChanged`.
+    #[napi(ts_return_type = "any")]
+    pub fn dnd(&self) -> Result<Value> {
+        json(&self.engine.dnd())
+    }
+
+    /// On until `until` (unix seconds), or until it is switched off (`null`).
+    #[napi]
+    pub async fn set_dnd(&self, until: Option<i64>) -> Option<String> {
+        dnd_err(self.engine.set_dnd(until).await)
+    }
+
+    #[napi]
+    pub async fn clear_dnd(&self) -> Option<String> {
+        dnd_err(self.engine.clear_dnd().await)
+    }
+
+    /// `DndScheduleView` from the server.
+    #[napi(ts_return_type = "Promise<any>")]
+    pub async fn dnd_schedule(&self) -> Result<Value> {
+        json(&self.engine.dnd_schedule().await.map_err(to_napi)?)
+    }
+
+    /// `days`: `MO` to `SU`; `from` and `to` in minutes since midnight.
+    #[napi]
+    pub async fn set_dnd_schedule(&self, on: bool, days: Vec<String>, from: u16, to: u16, timezone: String) -> Option<String> {
+        dnd_err(self.engine.set_dnd_schedule(on, &core::WorkingHours { days, from, to }, &timezone).await)
+    }
+
+    /// "Auch bei „Nicht stören““.
+    #[napi]
+    pub async fn set_important(&self, token: String, on: bool) -> Option<String> {
+        dnd_err(self.engine.set_important(&token, on).await)
     }
 
     /// Ask when "Gruppe verlassen" is clicked: `true` → "Neuen Moderator wählen" first.

@@ -86,7 +86,7 @@ import org.wolkenfunk.app.UiState
 import org.wolkenfunk.app.shownServer
 
 /** [depth]: how far below the start page; „Chat-Ordner“ opens from „Darstellung“. */
-private enum class SettingsPage(val depth: Int) { APPEARANCE(1), NOTIFICATIONS(1), ABOUT(1), FOLDERS(2) }
+private enum class SettingsPage(val depth: Int) { DND(1), APPEARANCE(1), NOTIFICATIONS(1), ABOUT(1), FOLDERS(2) }
 
 /**
  * „Einstellungen“ (docs/settings.md): a screen of its own over the chat list; sub-pages
@@ -112,6 +112,7 @@ fun SettingsScreen(sessions: SessionManager, state: UiState, onBack: () -> Unit,
     ) { p ->
         when (p) {
             null -> SettingsHome(sessions, state, onBack, onAddAccount, onOpen = { page = it })
+            SettingsPage.DND -> DndPage(sessions, state) { page = null }
             SettingsPage.APPEARANCE -> AppearancePage(
                 sessions, state.roomsRev, appearanceScroll,
                 onFolders = { page = SettingsPage.FOLDERS },
@@ -188,6 +189,8 @@ private fun SettingsHome(
             SettingRow(Icons.Filled.Add, "Konto hinzufügen", onClick = onAddAccount)
         }
         SectionDivider()
+        // docs/do-not-disturb.md: missing where the server has no user status.
+        if (state.dnd.supported) NavRow(TalkIcons.Moon, "Nicht stören", dndLabel(state.dnd)) { onOpen(SettingsPage.DND) }
         NavRow(TalkIcons.Palette, "Darstellung") { onOpen(SettingsPage.APPEARANCE) }
         NavRow(Icons.Filled.Notifications, "Benachrichtigungen", if (notificationsEnabled()) null else "Aus") {
             onOpen(SettingsPage.NOTIFICATIONS)
@@ -211,7 +214,8 @@ private fun SettingsHome(
 
 /**
  * A row of the start page: muted icon, title, arrow; read as a button with its title.
- * [value]: a state in front of the arrow („Aus“), read as „{Titel}, aus“.
+ * [value]: a state in front of the arrow („Aus“), read as „{Titel}, aus“; only its first
+ * letter goes small („Nicht stören, bis zur Arbeitszeit“).
  */
 @Composable
 private fun NavRow(icon: ImageVector, title: String, value: String? = null, onClick: () -> Unit) {
@@ -222,7 +226,7 @@ private fun NavRow(icon: ImageVector, title: String, value: String? = null, onCl
             .heightIn(min = 56.dp)
             .clickable(onClick = onClick)
             .clearAndSetSemantics {
-                contentDescription = if (value != null) "$title, ${value.lowercase()}" else title
+                contentDescription = if (value != null) "$title, ${value.replaceFirstChar { it.lowercase() }}" else title
                 role = Role.Button
             }
             .padding(horizontal = 24.dp, vertical = 8.dp),

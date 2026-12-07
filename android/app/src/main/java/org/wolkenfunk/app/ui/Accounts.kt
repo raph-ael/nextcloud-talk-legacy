@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -22,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,12 +64,14 @@ private fun chats(n: Int) = if (n == 1) "1 Chat" else "$n Chats"
 /**
  * Own avatar at the top left of the chat list (docs/accounts.md „Avatar oben links“): with
  * one account it opens the settings, from two on the account menu, with the number of
- * chats with something new in the **other** accounts.
+ * chats with something new in the **other** accounts. While „Nicht stören“ is on it carries a
+ * small moon at the bottom right (docs/do-not-disturb.md); [scrolled] as for the bar it sits in.
  */
 @Composable
-fun OwnAvatarButton(sessions: SessionManager, state: UiState, onSettings: () -> Unit, onAccounts: () -> Unit) {
+fun OwnAvatarButton(sessions: SessionManager, state: UiState, scrolled: Boolean, onSettings: () -> Unit, onAccounts: () -> Unit) {
     val several = state.accounts.size >= 2
     val others = state.accounts.filter { it.id != state.accountId }.sumOf { it.chats }
+    val quiet = state.dnd.on
     Box(
         Modifier
             .padding(start = 12.dp, end = 8.dp)
@@ -80,11 +85,28 @@ fun OwnAvatarButton(sessions: SessionManager, state: UiState, onSettings: () -> 
                     !several -> "Einstellungen"
                     others > 0 -> "Konten, Neues in ${chats(others)}"
                     else -> "Konten"
-                }
+                } + if (quiet) ", Nicht stören ist an" else ""
                 role = Role.Button
             },
     ) {
         UserAvatar(sessions, state.userId.ifEmpty { state.user }, state.userId, 32.dp)
+        if (quiet) {
+            // 16dp in the text colour, with a 2dp ring in the colour of the bar around it.
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 6.dp, y = 6.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(barColor(scrolled))
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(TalkIcons.Moon, null, tint = MaterialTheme.colorScheme.surface, modifier = Modifier.size(10.dp))
+            }
+        }
         if (several && others > 0) {
             CountBadge(count(others), Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-6).dp))
         }

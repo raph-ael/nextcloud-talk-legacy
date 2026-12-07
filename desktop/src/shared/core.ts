@@ -89,6 +89,8 @@ export interface RoomView {
   hasCall: boolean
   /** Effective level: 1 always, 2 mentions only, 3 never (the core resolves the default). */
   notificationLevel: number
+  /** Notifies and rings also during „Nicht stören“ (docs/do-not-disturb.md). */
+  isImportant: boolean
   avatarVersion: string
   /** A picture was set (it can be removed). docs/groups.md */
   hasCustomAvatar: boolean
@@ -414,6 +416,40 @@ export type CoreEvent =
   | { type: 'messageNotices'; items: MessageNotice[]; sinceStart: boolean }
   /** The notifications of these chats are obsolete: read (here or elsewhere), archived, gone. */
   | { type: 'noticesCleared'; tokens: string[] }
+  /** „Nicht stören“ changed, here or elsewhere. */
+  | { type: 'dndChanged'; dnd: DndView }
+
+/** „Nicht stören“ of the account (docs/do-not-disturb.md). */
+export interface DndView {
+  /** The server has a user status: show „Nicht stören“. */
+  supported: boolean
+  /** Show „Auch bei „Nicht stören““ in the chat menu. */
+  importantSupported: boolean
+  on: boolean
+  /** Unix seconds; null while on: until switched off, or `bySchedule`. */
+  until: number | null
+  /** On because of the working hours. */
+  bySchedule: boolean
+}
+
+/** „Nur in der Arbeitszeit benachrichtigen“. */
+export interface DndSchedule {
+  /** null: the server does not tell; show the link instead of the switch. */
+  on: boolean | null
+  hours: WorkingHours
+  /** The hours on the server are finer than `hours` can say: show the link, not the editor. */
+  custom: boolean
+  /** The page of Nextcloud with these settings. */
+  url: string
+}
+
+export interface WorkingHours {
+  /** `MO` to `SU`. */
+  days: string[]
+  /** Minutes since midnight. */
+  from: number
+  to: number
+}
 
 /** One chat with something new, for a notification. */
 export interface MessageNotice {
@@ -843,6 +879,17 @@ export interface TalkApi {
   groupLink(token: string): Promise<string>
   /** 1 all messages, 2 mentions only, 3 off. */
   setNotificationLevel(token: string, level: number): Promise<string | null>
+
+  // --- „Nicht stören“ (docs/do-not-disturb.md); a German error text or null ---------
+  dnd(): Promise<DndView | null>
+  /** On until `until` (unix seconds), or until it is switched off (null). */
+  setDnd(until: number | null): Promise<string | null>
+  clearDnd(): Promise<string | null>
+  /** From the server; rejects without a connection. */
+  dndSchedule(): Promise<DndSchedule>
+  setDndSchedule(on: boolean, hours: WorkingHours, timezone: string): Promise<string | null>
+  /** „Auch bei „Nicht stören““: shows at once (`roomsChanged`), taken back on failure. */
+  setImportant(token: string, on: boolean): Promise<string | null>
 
   // --- chat menu (docs/settings.md); a German error text or null --------------------
   /** Shows at once (`roomsChanged`), taken back on failure. */

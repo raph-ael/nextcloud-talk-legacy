@@ -49,6 +49,7 @@ import {
   type Appearance,
   type Layout,
   type MessageSound,
+  type WorkingHours,
   MESSAGE_SOUNDS,
 } from '@shared/core'
 import { ACCENTS, DEFAULT_ACCENT } from '../renderer/src/accents'
@@ -121,6 +122,12 @@ interface NativeSession {
   setGroupLink(token: string, on: boolean): Promise<string | null>
   groupLink(token: string): string
   setNotificationLevel(token: string, level: number): Promise<string | null>
+  dnd(): unknown
+  setDnd(until: number | null): Promise<string | null>
+  clearDnd(): Promise<string | null>
+  dndSchedule(): Promise<unknown>
+  setDndSchedule(on: boolean, days: string[], from: number, to: number, timezone: string): Promise<string | null>
+  setImportant(token: string, on: boolean): Promise<string | null>
   setFavorite(token: string, on: boolean): Promise<string | null>
   setRoomFolders(token: string, ids: string[]): Promise<string | null>
   markRoomRead(token: string): Promise<string | null>
@@ -1702,6 +1709,14 @@ function registerIpc(): void {
   handle('talk:setNotificationLevel', (r, token: string, level: number) =>
     r ? r.session.setNotificationLevel(token, level) : NOT_SIGNED_IN,
   )
+  handle('talk:dnd', (r) => r?.session.dnd() ?? null)
+  handle('talk:setDnd', (r, until: number | null) => (r ? r.session.setDnd(until) : NOT_SIGNED_IN))
+  handle('talk:clearDnd', (r) => (r ? r.session.clearDnd() : NOT_SIGNED_IN))
+  handle('talk:dndSchedule', (r) => need(r).session.dndSchedule())
+  handle('talk:setDndSchedule', (r, on: boolean, hours: WorkingHours, timezone: string) =>
+    r ? r.session.setDndSchedule(on === true, hours.days, hours.from, hours.to, timezone) : NOT_SIGNED_IN,
+  )
+  handle('talk:setImportant', (r, token: string, on: boolean) => (r ? r.session.setImportant(token, on === true) : NOT_SIGNED_IN))
   handle('talk:leaveNeedsModerator', (r, token: string) => need(r).session.leaveNeedsModerator(token))
   handle('talk:leaveGroup', (r, token: string) => (r ? r.session.leaveGroup(token) : NOT_SIGNED_IN))
   handle('talk:deleteGroup', (r, token: string) => (r ? r.session.deleteGroup(token) : NOT_SIGNED_IN))

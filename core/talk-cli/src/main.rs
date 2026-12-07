@@ -128,6 +128,21 @@ enum Cmd {
         #[arg(long)]
         remove: bool,
     },
+    /// "Nicht stören" of the account (docs/do-not-disturb.md); alone it prints the state
+    Dnd {
+        /// on (with --minutes or without an end), off, hours (working hours on), hours-off
+        action: Option<String>,
+        #[arg(long)]
+        minutes: Option<i64>,
+        /// For `hours`, e.g. MO,TU,WE
+        #[arg(long, default_value = "MO,TU,WE,TH,FR")]
+        days: String,
+        /// Minutes since midnight
+        #[arg(long, default_value_t = 480)]
+        from: u16,
+        #[arg(long, default_value_t = 1020)]
+        to: u16,
+    },
     /// List who reacted to a message
     Reactions { token: String, id: i64 },
     /// Replace the text of an own message (or the caption of an own file)
@@ -501,6 +516,25 @@ async fn main() -> Result<()> {
         }
         return Ok(());
     }
+    if let Cmd::Dnd { action, minutes, days, from, to } = &cli.cmd {
+        let engine = Engine::new(client, Arc::new(talk_core_null_sink()), None);
+        let hours = talk_core::WorkingHours { days: days.split(',').map(str::to_string).collect(), from: *from, to: *to };
+        match action.as_deref() {
+            None => {}
+            Some("on") => {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+                engine.set_dnd(minutes.map(|m| now + m * 60)).await?
+            }
+            Some("off") => engine.clear_dnd().await?,
+            Some("hours") => engine.set_dnd_schedule(true, &hours, "Europe/Berlin").await?,
+            Some("hours-off") => engine.set_dnd_schedule(false, &hours, "Europe/Berlin").await?,
+            Some(other) => anyhow::bail!("unbekannt: {other}"),
+        }
+        println!("{:?}", engine.client().user_status().await);
+        let s = engine.dnd_schedule().await?;
+        println!("Arbeitszeit {:?} {:?} custom={}", s.on, s.hours, s.custom);
+        return Ok(());
+    }
     if let Cmd::Reactions { token, id } = &cli.cmd {
         let engine = Engine::new(client, Arc::new(talk_core_null_sink()), None);
         let list = engine.reactions(token, *id).await?;
@@ -599,7 +633,7 @@ async fn main() -> Result<()> {
         | Cmd::VoiceDraft { .. }
         | Cmd::AudioInfo { .. }
         | Cmd::Fetch { .. }
-        | Cmd::Recordings { .. } | Cmd::React { .. } | Cmd::Reactions { .. } | Cmd::Users { .. } | Cmd::Mentions { .. } | Cmd::Group { .. }
+        | Cmd::Recordings { .. } | Cmd::React { .. } | Cmd::Reactions { .. } | Cmd::Dnd { .. } | Cmd::Users { .. } | Cmd::Mentions { .. } | Cmd::Group { .. }
         | Cmd::Edit { .. } | Cmd::DeleteMessage { .. } | Cmd::Changes { .. }
         | Cmd::Folders { .. } | Cmd::Sort { .. } | Cmd::Folder { .. } => {
             unreachable!()
