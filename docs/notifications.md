@@ -69,7 +69,7 @@ Der Kern merkt sich pro Chat die zuletzt gemeldete Nachricht und speichert das. 
 | Reaktion | „Hat mit 👍 reagiert auf: „{eigene Nachricht}““, in Gruppen mit dem Autor davor wie bei einer Nachricht. Ohne Text der Nachricht nur „Hat mit 👍 reagiert“. |
 | ohne lesbaren Text | „Neue Nachricht“ |
 | Kontozeile | ab zwei Konten „{Name} · {Server}“, wie in `docs/accounts.md`. Android zeichnet `setSubText` im `MessagingStyle` nicht: Dort steht sie zusätzlich im Gesprächstitel, „{Chat} – {Name} · {Server}“ (`setConversationTitle`, mit `setGroupConversation` passend zum Chat). |
-| Ton | der Standardton des Systems |
+| Ton | Android und iOS: der Standardton des Systems. Desktop: die Wahl unter „Nachrichtenton“ (`docs/settings.md`, „Benachrichtigungen (Desktop)“), Vorgabe ist der Systemton, unter Linux aus dem Klangschema. |
 
 Bei Push kommt der Text aus dem Push selbst, ohne Netz: `pushChatParts(subject, roomName)` liefert Absender und Text. Den Titel bestimmt die App trotzdem aus der Chatliste, denn der Server schreibt bei Gruppen „Bob in Projekt“ in die erste Zeile, in der Sprache des Benutzers. Kennt die App den Chat noch nicht, nimmt sie die erste Zeile.
 
@@ -193,6 +193,7 @@ Beide gehen an das Konto der Benachrichtigung, ohne es aktiv zu machen.
 
 ## Desktop
 
+- **Nachrichtenton:** wählbar unter „Benachrichtigungen“ in den Einstellungen (`docs/settings.md`). Unter Linux spielt die App den Ton selbst, weil viele Benachrichtigungsdienste (COSMIC, GNOME) ohne Ton-Hinweis nichts spielen und Electron keinen mitschickt.
 - **Tray-Symbol:** bei Ungelesenem (Summe von `badge().chats` größer als null) die Variante mit Punkt, sonst die normale. Gewechselt wird nur, wenn sich der Zustand ändert.
 - **Windows:** dazu ein Zähler am Taskleistensymbol (`setOverlayIcon`): 1 bis 9, darüber „9+“. Ohne Ungelesenes ist er weg.
 - Beide Bildsätze erzeugt `design/icon/build-icons.py`.

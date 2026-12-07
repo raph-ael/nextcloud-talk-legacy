@@ -1,7 +1,9 @@
 // Call tones, generated with WebAudio (no sound files): ringtone, ringback (German/European
-// 425 Hz, 1 s on / 4 s off), connected and hang-up. Loops are scheduled far ahead on the audio
+// 425 Hz, 1 s on / 4 s off), connected and hang-up; also the message tones (only „Systemton“
+// on Linux plays a file, the one of the system sound theme). Loops are scheduled far ahead on the audio
 // clock, so a hidden (throttled) window cannot stretch the rhythm.
 
+import type { PlayedSound } from '@shared/core'
 import { addOutput, speakerId } from './devices'
 
 let ctx: AudioContext | null = null
@@ -135,4 +137,90 @@ export function playTestTone(): void {
   const c = context()
   const t = c.currentTime + 0.03
   ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(c.destination, f, t + i * 0.12, 0.3, 0.12, 0.1))
+}
+
+// --- „Nachrichtenton“ (docs/settings.md, „Benachrichtigungen (Desktop)“) -------------------
+// Short and softer than the ringtone. Played over whatever runs: a loop goes on.
+
+/** A sine whose pitch falls quickly: a drop. */
+function drop(out: AudioNode, at: number): void {
+  const c = out.context
+  const osc = c.createOscillator()
+  osc.type = 'sine'
+  osc.frequency.setValueAtTime(1320, at)
+  osc.frequency.exponentialRampToValueAtTime(620, at + 0.14)
+  const env = c.createGain()
+  env.gain.setValueAtTime(0, at)
+  env.gain.linearRampToValueAtTime(0.16, at + 0.008)
+  env.gain.exponentialRampToValueAtTime(0.0001, at + 0.26)
+  osc.connect(env).connect(out)
+  osc.start(at)
+  osc.stop(at + 0.3)
+}
+
+/** A small bell: inharmonic partials with a long, falling tail. */
+function bell(out: AudioNode, freq: number, at: number, peak: number): void {
+  const c = out.context
+  for (const [ratio, gain, len] of [
+    [1, 1, 1.1],
+    [2.76, 0.3, 0.5],
+    [5.4, 0.1, 0.25],
+  ]) {
+    const osc = c.createOscillator()
+    osc.type = 'sine'
+    osc.frequency.value = freq * ratio
+    const env = c.createGain()
+    env.gain.setValueAtTime(0, at)
+    env.gain.linearRampToValueAtTime(peak * gain, at + 0.004)
+    env.gain.exponentialRampToValueAtTime(0.0001, at + len)
+    osc.connect(env).connect(out)
+    osc.start(at)
+    osc.stop(at + len + 0.02)
+  }
+}
+
+const OWN_TONES: Record<Exclude<PlayedSound, 'system'>, (out: AudioNode, at: number) => void> = {
+  tropfen: (out, at) => drop(out, at),
+  pling: (out, at) => [880, 1318.51].forEach((f, i) => note(out, f, at + i * 0.09, 0.22, 0.1, 0.15)),
+  gloeckchen: (out, at) => {
+    bell(out, 1567.98, at, 0.09)
+    bell(out, 2093, at + 0.12, 0.06)
+  },
+  klopfen: (out, at) => [0, 0.14].forEach((d) => note(out, 392, at + d, 0.09, 0.16, 0.4)),
+}
+
+let systemTone: Promise<AudioBuffer | null> | null = null
+
+/** The system file (Linux), fetched and decoded once; `refreshSystemSound` fetches it again. */
+function systemBuffer(): Promise<AudioBuffer | null> {
+  systemTone ??= window.talk
+    .systemSound()
+    .then((bytes) => (bytes ? context().decodeAudioData(bytes) : null))
+    .catch(() => null)
+  return systemTone
+}
+
+/** The settings page opens: the system may have another theme by now. */
+export function refreshSystemSound(): Promise<boolean> {
+  systemTone = null
+  return systemBuffer().then((b) => b !== null)
+}
+
+/** One message tone; for `system`, the file of the sound theme (nothing when there is none). */
+export function playMessageSound(sound: PlayedSound): void {
+  if (sound === 'system') {
+    void systemBuffer().then((buffer) => {
+      if (!buffer) return
+      const c = context()
+      const src = c.createBufferSource()
+      src.buffer = buffer
+      const level = c.createGain()
+      level.gain.value = 0.8
+      src.connect(level).connect(c.destination)
+      src.start(c.currentTime + 0.02)
+    })
+    return
+  }
+  const c = context()
+  OWN_TONES[sound](c.destination, c.currentTime + 0.03)
 }

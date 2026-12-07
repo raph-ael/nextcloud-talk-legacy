@@ -4300,6 +4300,14 @@ a.settings-row:focus-visible {
   line-height: 18px;
   color: var(--text-muted);
 }
+/* „Benachrichtigungen“: a hint below a list. */
+.settings-note {
+  margin: 0;
+  padding: 6px 14px 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
 .settings-choices .choice .ellipsis {
   min-width: 0;
 }

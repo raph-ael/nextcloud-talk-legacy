@@ -28,7 +28,7 @@ Darin liegt „Darstellung“ mit Design und Akzentfarbe. Dazu kommt ein Menü a
    | Allgemein | nur Desktop | Zahnrad |
    | Darstellung | alle | Pinsel bzw. Palette |
    | Audio und Video | nur Desktop | Mikrofon |
-   | Benachrichtigungen | nur Android und iOS | Glocke |
+   | Benachrichtigungen | alle | Glocke |
    | Chat-Ordner | alle | Sprechblase |
    | Über Wolkenfunk | alle | Info-Kreis |
 3. **Ganz unten** steht **„Abmelden“** in `danger`. Es meldet das aktive Konto ab und fragt auf allen Plattformen nach; Text und Ablauf stehen in `docs/accounts.md`.
@@ -110,6 +110,34 @@ Hier wählt und testet man Mikrofon, Lautsprecher und Kamera. Dieselbe Wahl steh
 **Fehler** stehen als Text unter dem Knopf, mit den Sätzen aus dem Anruf („Kein Zugriff auf das Mikrofon“, „Kein Mikrofon gefunden“, „Das Mikrofon wird von einer anderen App benutzt“, ebenso für die Kamera). Der Knopf bleibt für einen neuen Versuch.
 
 **macOS:** Vor „Mikrofon testen“ und „Vorschau anzeigen“ läuft die Abfrage der Systemfreigabe wie vor einem Anruf, bei Ablehnung mit dem Hinweis auf die Systemeinstellungen (Text beim Mikrofon: „Für den Test braucht Wolkenfunk das Mikrofon. …“).
+
+### „Benachrichtigungen“ (Desktop)
+
+Ein Abschnitt **„Nachrichtenton“**, eine Radioliste wie „Design“. Ein Klick wählt den Ton, gilt sofort und spielt ihn einmal vor.
+
+| Wahl | Untertitel | Was klingt |
+|---|---|---|
+| **„Systemton“** (Vorgabe) | Linux: „Aus dem Klangschema des Systems“, ohne Datei „Spielt das System, falls eingestellt“; sonst „Spielt das System“ | Windows und macOS: das System, die Benachrichtigung ist nicht stumm. Linux: die App selbst, mit der Datei des Klangschemas (unten). Ohne Datei bleibt es beim Benachrichtigungsdienst. |
+| **„Tropfen“**, **„Pling“**, **„Glöckchen“**, **„Klopfen“** | keiner | eigene Töne der App, mit WebAudio erzeugt wie die Anruftöne (`call/tones.ts`), leiser als der Klingelton; die Benachrichtigung ist stumm (Windows, macOS) |
+| **„Kein Ton“** | keiner | nichts von der App, die Benachrichtigung ist stumm (Windows, macOS) |
+
+Darunter in `muted`: „Für einzelne Chats: Rechtsklick auf den Chat in der Liste.“
+
+**Wann der Ton kommt:**
+- Er gehört zu den Nachrichtenbenachrichtigungen, einzeln und gesammelt („Neue Nachrichten in {n} Chats“). Wo keine Benachrichtigung erscheint, gibt es auch keinen Ton (`docs/notifications.md`). Verpasste Anrufe und andere Meldungen behalten den Systemton.
+- Höchstens ein Ton in 2 Sekunden.
+- Während eines Anrufs, auch eines klingelnden, gibt es keinen Ton, und die Benachrichtigung ist stumm.
+- Die App spielt ihn auf dem gewählten Lautsprecher („Audio und Video“), auch bei verstecktem Fenster.
+- **Linux:** Electron kann dort eine Benachrichtigung nicht stumm schalten (es setzt den Hinweis `suppress-sound` nicht, Stand Electron 45). Ob der Benachrichtigungsdienst selbst einen Ton spielt, entscheidet er. COSMIC und GNOME spielen ohne Ton-Hinweis nichts. KDE spielt den Ton, der dort für die App eingestellt ist; dann klingt es doppelt, bis man eine der beiden Seiten abschaltet.
+
+**Klangschema unter Linux** (freedesktop Sound Theme Specification):
+- Den Namen liest die App aus `gsettings get org.gnome.desktop.sound theme-name`. Gibt es keinen, nimmt sie `[Sounds] Theme` aus `kdeglobals`, sonst `freedesktop`.
+- Steht `event-sounds` auf `false`, gibt es keine Datei.
+- Gesucht wird in `$XDG_DATA_HOME/sounds` und in `sounds` unter jedem Ordner aus `$XDG_DATA_DIRS`:
+  - im Schema in `stereo` und den Ordnern aus `Directories` in `index.theme` (Kommas oder Leerzeichen als Trenner), dann in den Schemata aus `Inherits`, zuletzt in `freedesktop`;
+  - die Namen `message-new-instant`, `message-new`, `message` in dieser Reihenfolge, je mit `.oga`, `.ogg` oder `.wav`.
+- Die Seite sucht beim Öffnen neu, ein geändertes Schema gilt also ab dann.
+- Im Flatpak sieht die App die Klänge des Systems nicht. Dort gilt dann „ohne Datei“.
 
 ### „Benachrichtigungen“ (Android und iOS)
 
@@ -213,11 +241,11 @@ Die Ausnahme ist die „Sortierung“: Sie gehört zum Konto und liegt auf dem S
 
 | Plattform | Ort | Schlüssel |
 |---|---|---|
-| Desktop | `settings.json` im Datenordner (Main-Prozess) | `theme`: `system`, `light` oder `dark`; `accent`: Farb-id; `layout`: `bubbles` oder `compact`; `setupDone`: `true`, sobald die Einrichtung erledigt ist |
+| Desktop | `settings.json` im Datenordner (Main-Prozess) | `theme`: `system`, `light` oder `dark`; `accent`: Farb-id; `layout`: `bubbles` oder `compact`; `setupDone`: `true`, sobald die Einrichtung erledigt ist; `messageSound`: `system`, `tropfen`, `pling`, `gloeckchen`, `klopfen` oder `none` |
 | Android | SharedPreferences `ui` | `theme`, `accent` |
 | iOS | UserDefaults | `appearance.theme`, `appearance.accent` |
 
-Fehlt der Wert oder ist er unbekannt, gelten `system`, `blau`, `bubbles` bzw. `true`.
+Fehlt der Wert oder ist er unbekannt, gelten `system`, `blau`, `bubbles`, `true` bzw. `system`.
 
 **Gerätewahl am Desktop:** Mikrofon, Lautsprecher und Kamera liegen nicht in `settings.json`, sondern im Speicher des Fensters (`localStorage`), unter `callMicrophone`, `callSpeaker` und `callCamera`. Der Wert ist die Gerätekennung, ohne Eintrag gilt der Systemstandard. Die Kennungen gehören zu diesem Speicher und wären ohne ihn wertlos.
 
@@ -228,6 +256,8 @@ Fehlt der Wert oder ist er unbekannt, gelten `system`, `blau`, `bubbles` bzw. `t
   - `setLayout(layout)`
   - `setupDone()` mit `true` oder `false` und `finishSetup()` für die Einrichtung beim ersten Start
   - `ensureMedia(kind)` mit `microphone` oder `camera` für die Systemfreigabe vor einem Test; außerhalb von macOS immer `true`
+  - `messageSound()` und `setMessageSound(sound)`; `systemSound()` liefert unter Linux die Datei des Klangschemas als Bytes, sonst `null`
+- Ist ein Nachrichtenton fällig, meldet der Main-Prozess `messageSound` mit dem Ton; das Fenster spielt ihn.
 - Jede Änderung der Darstellung meldet das Ereignis `appearanceChanged`.
 - Der Renderer setzt `data-layout` auf `<html>`.
 

@@ -20,6 +20,7 @@ import { basename, extname, join, relative, resolve, sep } from 'node:path'
 import { callChanged, ensureCamera, ensureMicrophone, installSystem, recordingsChanged, unreadChanged } from './system'
 import { autostartAvailable, autostartOn, setAutostart, startedAtLogin } from './autostart'
 import { installContextMenu } from './context-menu'
+import { readSound, systemSoundFile } from './system-sound'
 import { installScreenShare } from './screen'
 import { checkForUpdatesNow, installAutoUpdate, updatesActive } from './update'
 import {
@@ -47,6 +48,8 @@ import {
   type Theme,
   type Appearance,
   type Layout,
+  type MessageSound,
+  MESSAGE_SOUNDS,
 } from '@shared/core'
 import { ACCENTS, DEFAULT_ACCENT } from '../renderer/src/accents'
 
@@ -221,6 +224,8 @@ interface Settings {
   layout: Layout
   /** The setup of the first start is done (docs/settings.md); it never comes back. */
   setupDone: boolean
+  /** „Nachrichtenton“ (docs/settings.md, „Benachrichtigungen (Desktop)“). */
+  messageSound: MessageSound
 }
 
 const THEMES: readonly Theme[] = ['system', 'light', 'dark']
@@ -234,6 +239,7 @@ function loadSettings(): Settings {
     openAtLogin: false,
     layout: 'bubbles',
     setupDone: false,
+    messageSound: 'system',
   }
   try {
     const stored = { ...defaults, ...(JSON.parse(readFileSync(settingsFile, 'utf8')) as Partial<Settings>) }
@@ -244,6 +250,7 @@ function loadSettings(): Settings {
     stored.openAtLogin = stored.openAtLogin === true
     if (!LAYOUTS.includes(stored.layout)) stored.layout = 'bubbles'
     stored.setupDone = stored.setupDone === true
+    if (!MESSAGE_SOUNDS.includes(stored.messageSound)) stored.messageSound = 'system'
     return stored
   } catch {
     return defaults
@@ -886,11 +893,12 @@ function notifyMessages(rt: Runtime, items: MessageNotice[], sinceStart: boolean
     notifySummary(rt, fresh)
     return
   }
+  messageTone()
   for (const item of fresh) {
     const key = `${rt.id}|${item.token}`
     const before = chatNotices.get(key)
     if (before) dismiss(before)
-    const n = notify(rt, { title: item.roomName, body: noticeText(item), silent: false }, item.token)
+    const n = notify(rt, { title: item.roomName, body: noticeText(item), silent: messageSilent() }, item.token)
     chatNotices.set(key, n)
     n.on('close', () => {
       if (chatNotices.get(key) === n) chatNotices.delete(key)
@@ -898,12 +906,47 @@ function notifyMessages(rt: Runtime, items: MessageNotice[], sinceStart: boolean
   }
 }
 
+/**
+ * „Nachrichtenton“: Linux has the file of the system sound theme, once looked up and again
+ * whenever the window asks for it (`undefined`: not known yet).
+ */
+let systemSoundAt: string | null | undefined
+void systemSoundFile().then((f) => (systemSoundAt = f))
+let lastTone = 0
+
+/** Whether the window plays the tone of message notifications (and the system must not). */
+function windowPlaysTone(): boolean {
+  const s = settings.messageSound
+  if (s === 'none') return false
+  if (s !== 'system') return true
+  return process.platform === 'linux' && !!systemSoundAt
+}
+
+/**
+ * The notification stays quiet when the window plays the tone, there should be none, or during
+ * a call. Linux ignores this: Electron sets no `suppress-sound` hint (Electron 45), and whether
+ * the daemon plays a tone is up to it (COSMIC and GNOME play none, KDE its own).
+ */
+function messageSilent(): boolean {
+  return settings.messageSound === 'none' || windowPlaysTone() || callActive()
+}
+
+/** At most one tone in 2 s, none during a call (it rings or runs: the notification stays quiet). */
+function messageTone(): void {
+  if (!windowPlaysTone() || callActive()) return
+  const now = Date.now()
+  if (now - lastTone < 2000) return
+  lastTone = now
+  send({ type: 'messageSound', sound: settings.messageSound as Exclude<MessageSound, 'none'> } satisfies AppEvent)
+}
+
 function notifySummary(rt: Runtime, items: MessageNotice[]): void {
   // It stands for these chats now, also for what was shown of them before.
   closeNotices(rt, items.map((i) => i.token))
   const before = summaries.get(rt.id)
   if (before) dismiss(before.note)
-  const note = notify(rt, { title: 'Wolkenfunk', body: `Neue Nachrichten in ${items.length} Chats`, silent: false }, null)
+  messageTone()
+  const note = notify(rt, { title: 'Wolkenfunk', body: `Neue Nachrichten in ${items.length} Chats`, silent: messageSilent() }, null)
   summaries.set(rt.id, { note, tokens: new Set(items.map((i) => i.token)) })
   note.on('close', () => {
     if (summaries.get(rt.id)?.note === note) summaries.delete(rt.id)
@@ -1689,6 +1732,17 @@ function registerIpc(): void {
     settings.openAtLogin = !!on
     saveSettings()
     applyOpenAtLogin()
+  })
+  ipcMain.handle('talk:messageSound', () => settings.messageSound)
+  ipcMain.handle('talk:setMessageSound', (_e, sound: MessageSound) => {
+    if (!MESSAGE_SOUNDS.includes(sound)) return
+    settings.messageSound = sound
+    saveSettings()
+  })
+  ipcMain.handle('talk:systemSound', async () => {
+    systemSoundAt = await systemSoundFile()
+    const bytes = systemSoundAt ? readSound(systemSoundAt) : null
+    return bytes ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : null
   })
   ipcMain.handle('talk:appInfo', () => ({
     version: app.getVersion(),

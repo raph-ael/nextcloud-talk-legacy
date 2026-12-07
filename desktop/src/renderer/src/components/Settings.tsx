@@ -3,12 +3,12 @@
 // list and an open chat stay mounted underneath (draft, scroll position); a call goes on.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { AppInfo, SortOrder, UpdateCheck } from '@shared/core'
+import type { AppInfo, MessageSound, SortOrder, UpdateCheck } from '@shared/core'
 import { closeSettings, MAX_ACCOUNTS, setSettingsPage, setSortOrder, startAddAccount, useStore, type SettingsPage } from '../store'
 import { toast, useCall } from '../call/store'
 import { chooseCamera, chooseMicrophone, chooseSpeaker } from '../call/devices'
 import { CameraPreview, deviceOptions, MicLevel, useDevices, useMedia } from '../call/DeviceControls'
-import { playTestTone } from '../call/tones'
+import { playMessageSound, playTestTone, refreshSystemSound } from '../call/tones'
 import { AccentSwatches, AppearancePreview, LayoutChoice, ThemeChoice } from './AppearanceControls'
 import { Avatar } from './Avatar'
 import { Folders } from './Folders'
@@ -17,11 +17,13 @@ import { accountRowLabel, chooseAccount, countLabel, PlusIcon, useSwitchLocked }
 import appIcon from '../../../../resources/icons/128x128.png'
 
 const IS_MAC = navigator.platform.startsWith('Mac')
+const IS_LINUX = navigator.platform.startsWith('Linux')
 
 const TITLES: Record<Exclude<SettingsPage, 'folders'>, string> = {
   general: 'Allgemein',
   appearance: 'Darstellung',
   media: 'Audio und Video',
+  notifications: 'Benachrichtigungen',
   about: 'Über Wolkenfunk',
 }
 
@@ -62,6 +64,7 @@ export function Settings() {
     { page: 'general', label: 'Allgemein', icon: <GearIcon /> },
     { page: 'appearance', label: 'Darstellung', icon: <BrushIcon /> },
     { page: 'media', label: 'Audio und Video', icon: <MicIcon /> },
+    { page: 'notifications', label: 'Benachrichtigungen', icon: <BellIcon /> },
     { page: 'folders', label: 'Chat-Ordner', icon: <ChatIcon /> },
     { page: 'about', label: 'Über Wolkenfunk', icon: <InfoIcon /> },
   ]
@@ -119,6 +122,7 @@ export function Settings() {
               {page === 'general' && <GeneralPage />}
               {page === 'appearance' && <AppearancePage />}
               {page === 'media' && <MediaPage />}
+              {page === 'notifications' && <NotificationsPage />}
               {page === 'about' && <AboutPage />}
             </div>
           </div>
@@ -362,6 +366,73 @@ function MediaPage() {
   )
 }
 
+/** „Nachrichtenton“: the choices in this order; „Systemton“ is the default. */
+const SOUNDS: { sound: MessageSound; label: string }[] = [
+  { sound: 'system', label: 'Systemton' },
+  { sound: 'tropfen', label: 'Tropfen' },
+  { sound: 'pling', label: 'Pling' },
+  { sound: 'gloeckchen', label: 'Glöckchen' },
+  { sound: 'klopfen', label: 'Klopfen' },
+  { sound: 'none', label: 'Kein Ton' },
+]
+
+/**
+ * „Benachrichtigungen“: the tone of message notifications. A choice applies at once and plays
+ * the tone once; on Linux „Systemton“ is the file of the system sound theme, played by the
+ * window (many notification daemons play nothing).
+ */
+function NotificationsPage() {
+  const [sound, setSound] = useState<MessageSound | null>(null)
+  /** Linux: whether the sound theme has a message tone (`undefined`: still looking). */
+  const [systemFile, setSystemFile] = useState<boolean | undefined>(undefined)
+  useEffect(() => {
+    let alive = true
+    void window.talk.messageSound().then((v) => alive && setSound(v))
+    if (IS_LINUX) void refreshSystemSound().then((v) => alive && setSystemFile(v))
+    return () => {
+      alive = false
+    }
+  }, [])
+  const systemSub = !IS_LINUX
+    ? 'Spielt das System'
+    : systemFile === undefined
+      ? undefined
+      : systemFile
+        ? 'Aus dem Klangschema des Systems'
+        : 'Spielt das System, falls eingestellt'
+  function choose(next: MessageSound) {
+    setSound(next)
+    void window.talk.setMessageSound(next)
+    if (next !== 'none' && (next !== 'system' || (IS_LINUX && systemFile))) playMessageSound(next)
+  }
+  return (
+    <section className="settings-section">
+      <h3 className="settings-heading" id="settings-message-sound">
+        Nachrichtenton
+      </h3>
+      <div className="choice-list settings-choices" role="radiogroup" aria-labelledby="settings-message-sound">
+        {SOUNDS.map((o) => (
+          <button
+            key={o.sound}
+            role="radio"
+            aria-checked={sound === o.sound}
+            className="choice"
+            disabled={sound === null}
+            onClick={() => choose(o.sound)}
+          >
+            <span className={`radio${sound === o.sound ? ' on' : ''}`} aria-hidden />
+            <span className="settings-text">
+              <span>{o.label}</span>
+              {o.sound === 'system' && systemSub && <span className="person-sub wrap">{systemSub}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="settings-note">Für einzelne Chats: Rechtsklick auf den Chat in der Liste.</p>
+    </section>
+  )
+}
+
 type UpdateState = { state: 'idle' } | { state: 'checking' } | UpdateCheck
 
 /** „Über Wolkenfunk“: version, core, update check where the app updates itself, links. */
@@ -454,6 +525,11 @@ const MicIcon = () => (
   <Icon>
     <rect x="9" y="3.5" width="6" height="10.5" rx="3" />
     <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5" />
+  </Icon>
+)
+const BellIcon = () => (
+  <Icon>
+    <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0" />
   </Icon>
 )
 const ChatIcon = () => (

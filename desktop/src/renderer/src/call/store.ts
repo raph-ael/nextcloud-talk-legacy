@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 import type { CallView, EndReason } from '@shared/core'
-import { playConnected, playHangup, playRecordingCue, playRingback, playRingtone, stopTones } from './tones'
+import { playConnected, playHangup, playMessageSound, playRecordingCue, playRingback, playRingtone, stopTones } from './tones'
 import { startRecordingNotices } from './recordings'
 import { getState } from '../store'
 import { setDeviceNotice } from './devices'
@@ -59,6 +59,7 @@ export function startCallUi(): void {
       if (e.call) set({ account: e.accountId ?? null })
       show(e.call)
     } else if (e.type === 'session' && e.state === 'loggedOut') show(null)
+    else if (e.type === 'messageSound') playMessageSound(e.sound)
   })
   // After a reload the core still knows the call.
   void window.talk.currentCall().then((c) => {

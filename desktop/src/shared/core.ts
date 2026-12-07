@@ -614,6 +614,8 @@ export type AppEvent =
   | { type: 'closeToTrayChanged'; on: boolean }
   /** „Einstellungen …“ in the macOS app menu. */
   | { type: 'openSettings' }
+  /** A message notification was shown: the window plays this tone (docs/notifications.md). */
+  | { type: 'messageSound'; sound: PlayedSound }
 
 /** „Design“ in „Darstellung“ (docs/settings.md). */
 export type Theme = 'system' | 'light' | 'dark'
@@ -628,6 +630,13 @@ export interface Appearance {
 
 /** „Sprechblasen“ or „Kompakt“ (docs/compact-view.md). */
 export type Layout = 'bubbles' | 'compact'
+
+/** „Nachrichtenton“ (docs/settings.md, „Benachrichtigungen (Desktop)“). */
+export type MessageSound = 'system' | 'none' | 'tropfen' | 'pling' | 'gloeckchen' | 'klopfen'
+export const MESSAGE_SOUNDS: readonly MessageSound[] = ['system', 'tropfen', 'pling', 'gloeckchen', 'klopfen', 'none']
+
+/** A tone the window plays itself: one of its own, or the system file (Linux). */
+export type PlayedSound = Exclude<MessageSound, 'none'>
 
 /** „Über Wolkenfunk“. */
 export interface AppInfo {
@@ -857,6 +866,13 @@ export interface TalkApi {
   /** „Beim Anmelden starten“ (docs/notifications.md); null where there is no such switch (Flatpak). */
   openAtLogin(): Promise<boolean | null>
   setOpenAtLogin(on: boolean): Promise<void>
+  messageSound(): Promise<MessageSound>
+  setMessageSound(sound: MessageSound): Promise<void>
+  /**
+   * Linux: the message tone of the system sound theme, as file bytes; `null` elsewhere, when
+   * there is none, or when the system turned event sounds off.
+   */
+  systemSound(): Promise<ArrayBuffer | null>
   appInfo(): Promise<AppInfo>
   /** Rejects when the check fails. */
   checkForUpdates(): Promise<UpdateCheck>

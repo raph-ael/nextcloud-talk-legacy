@@ -149,7 +149,7 @@ export interface State {
   settings: SettingsPage | null
 }
 
-export type SettingsPage = 'general' | 'appearance' | 'media' | 'folders' | 'about'
+export type SettingsPage = 'general' | 'appearance' | 'media' | 'notifications' | 'folders' | 'about'
 
 let state: State = {
   session: 'loading',
