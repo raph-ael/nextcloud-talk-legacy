@@ -269,6 +269,16 @@ pub(crate) fn is_leftover(m: &ChatMessage) -> bool {
             .is_some_and(|p| p.message_type == "voice-message" || p.is_deleted() || p.actor_type == "bots")
 }
 
+/// The text in a file of a recording. Talk puts a blank line and a note about AI (in the
+/// user's language) below what the AI wrote; when that was nothing, the note is no text.
+fn file_text(raw: &str) -> String {
+    let text = raw.trim();
+    match raw.starts_with(['\r', '\n']) && !text.contains('\n') {
+        true => String::new(),
+        false => text.to_string(),
+    }
+}
+
 /// A transcript whose voice message is gone: it answers a deleted message, or a summary
 /// for which that is known (`returned`).
 fn is_orphan(m: &ChatMessage, returned: impl Fn(i64) -> bool) -> bool {
@@ -636,7 +646,7 @@ impl Engine {
         }
         let path = self.fetch_file(&f.path, f.size).await?;
         let data = tokio::fs::read(&path).await.map_err(|e| Error::LocalFile(format!("{path}: {e}")))?;
-        Ok(String::from_utf8_lossy(&data).trim().to_string())
+        Ok(file_text(&String::from_utf8_lossy(&data)))
     }
 }
 
@@ -752,6 +762,14 @@ mod tests {
         // Loaded afresh, the reply itself tells that its voice message is gone.
         let reply = ChatMessage { parent: Some(Box::new(deleted)), ..summary };
         assert_eq!(t.note("t", &[reply], |_| None), Noted::default());
+    }
+
+    #[test]
+    fn a_note_alone_is_no_text() {
+        assert_eq!(file_text("\n\nSummary is AI generated and may contain mistakes\n"), "");
+        assert_eq!(file_text("Hallo\n\nHinweis\n"), "Hallo\n\nHinweis");
+        assert_eq!(file_text("\nHallo\n\nHinweis\n"), "Hallo\n\nHinweis");
+        assert_eq!(file_text("Nur eine Zeile"), "Nur eine Zeile");
     }
 
     #[test]
