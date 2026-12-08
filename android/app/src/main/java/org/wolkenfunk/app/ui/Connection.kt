@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,6 +80,9 @@ fun ConnectionSpinner(visible: Boolean, modifier: Modifier = Modifier, size: Dp 
  * Title of a top bar with „Keine Verbindung“ as a second line while [offline]. The title
  * keeps the place it has alone: the line hangs below it, and only where the bar is too low
  * for both (large fonts) the title moves up by what is missing.
+ *
+ * [status]: what the other person is up to (docs/status.md), in the place of that line. A
+ * chat that shows it stands [together] with its line in the middle of the bar.
  */
 @Composable
 fun TitleWithConnection(
@@ -86,26 +90,30 @@ fun TitleWithConnection(
     modifier: Modifier = Modifier,
     /** Chat list: the spinner sits in front of the text; in a chat the text stands alone. */
     spinner: Boolean = false,
+    status: String = "",
+    together: Boolean = false,
     title: @Composable () -> Unit,
 ) {
+    val shown = offline || status.isNotEmpty()
     val reserved = with(LocalDensity.current) { STATUS_LINE.roundToPx() }
     Layout(
         modifier = modifier,
         content = {
             Box { title() }
             Box {
-                if (offline) {
+                if (shown) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (spinner) {
+                        if (spinner && offline) {
                             ConnectionSpinner(true, size = 12.dp)
                             Spacer(Modifier.width(6.dp))
                         }
                         Text(
-                            "Keine Verbindung",
+                            if (offline) "Keine Verbindung" else status,
                             color = LocalTalkColors.current.muted,
                             fontSize = 13.sp,
                             lineHeight = STATUS_LINE,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -120,7 +128,8 @@ fun TitleWithConnection(
         // Room for the line below and as much above, so the title is centred with or without it.
         val height = (t.height + 2 * line).coerceIn(constraints.minHeight, constraints.maxHeight)
         var top = (height - t.height) / 2
-        if (offline) top = (top - (top + t.height + line - height).coerceAtLeast(0)).coerceAtLeast(0)
+        if (shown && together) top = ((height - t.height - s.height) / 2).coerceAtLeast(0)
+        else if (shown) top = (top - (top + t.height + line - height).coerceAtLeast(0)).coerceAtLeast(0)
         layout(width, height) {
             t.place(0, top)
             s.place(0, top + t.height)

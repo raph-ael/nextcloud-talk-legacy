@@ -145,7 +145,7 @@ fun ChatInfoScreen(sessions: SessionManager, room: RoomView, onBack: () -> Unit,
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Avatar(room.name, 80.dp, room.token, room.avatarVersion, sessions)
+                WithStatus(room.status, 80.dp) { Avatar(room.name, 80.dp, room.token, room.avatarVersion, sessions) }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     room.name,
@@ -154,6 +154,11 @@ fun ChatInfoScreen(sessions: SessionManager, room: RoomView, onBack: () -> Unit,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
+                // docs/status.md: „Online · 🏡 Homeoffice“.
+                val line = room.status?.line.orEmpty()
+                if (line.isNotEmpty()) {
+                    Text(line, color = LocalTalkColors.current.muted, style = ListType.body, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                }
                 Spacer(Modifier.height(8.dp))
             }
             SectionDivider()
@@ -431,13 +436,15 @@ private fun MemberRow(sessions: SessionManager, m: MemberView, onClick: (() -> U
         "guests" -> "Gast"
         "groups" -> "Nextcloud-Gruppe"
         "emails" -> "E-Mail"
-        else -> ""
+        // docs/status.md: the status message, not at „Du“.
+        else -> if (m.isSelf) "" else m.status?.text.orEmpty()
     }
     PersonRow(
         sessions, name, if (m.actorType == "users") m.actorId else "", sub,
         modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = if (m.isModerator) "$name, Moderator" else name
+            contentDescription = listOfNotNull(name, sub.ifEmpty { null }, "Moderator".takeIf { m.isModerator }).joinToString(", ")
         },
+        status = if (m.isSelf) null else m.status,
         onClick = onClick,
     ) {
         if (m.isModerator) Text("Moderator", style = ListType.body, color = LocalTalkColors.current.muted)

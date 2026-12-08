@@ -86,7 +86,7 @@ import org.wolkenfunk.app.UiState
 import org.wolkenfunk.app.shownServer
 
 /** [depth]: how far below the start page; „Chat-Ordner“ opens from „Darstellung“. */
-private enum class SettingsPage(val depth: Int) { DND(1), APPEARANCE(1), NOTIFICATIONS(1), ABOUT(1), FOLDERS(2) }
+private enum class SettingsPage(val depth: Int) { STATUS(1), DND(1), APPEARANCE(1), NOTIFICATIONS(1), ABOUT(1), FOLDERS(2) }
 
 /**
  * „Einstellungen“ (docs/settings.md): a screen of its own over the chat list; sub-pages
@@ -112,6 +112,7 @@ fun SettingsScreen(sessions: SessionManager, state: UiState, onBack: () -> Unit,
     ) { p ->
         when (p) {
             null -> SettingsHome(sessions, state, onBack, onAddAccount, onOpen = { page = it })
+            SettingsPage.STATUS -> StatusPage(sessions, state) { page = null }
             SettingsPage.DND -> DndPage(sessions, state) { page = null }
             SettingsPage.APPEARANCE -> AppearancePage(
                 sessions, state.roomsRev, appearanceScroll,
@@ -189,7 +190,10 @@ private fun SettingsHome(
             SettingRow(Icons.Filled.Add, "Konto hinzufügen", onClick = onAddAccount)
         }
         SectionDivider()
-        // docs/do-not-disturb.md: missing where the server has no user status.
+        // docs/status.md and docs/do-not-disturb.md: missing where the server has no user status.
+        if (state.ownStatus.supported) {
+            NavRow(TalkIcons.Mood, "Status", statusLabel(state.ownStatus).ifEmpty { null }, long = true) { onOpen(SettingsPage.STATUS) }
+        }
         if (state.dnd.supported) NavRow(TalkIcons.Moon, "Nicht stören", dndLabel(state.dnd)) { onOpen(SettingsPage.DND) }
         NavRow(TalkIcons.Palette, "Darstellung") { onOpen(SettingsPage.APPEARANCE) }
         NavRow(Icons.Filled.Notifications, "Benachrichtigungen", if (notificationsEnabled()) null else "Aus") {
@@ -215,10 +219,11 @@ private fun SettingsHome(
 /**
  * A row of the start page: muted icon, title, arrow; read as a button with its title.
  * [value]: a state in front of the arrow („Aus“), read as „{Titel}, aus“; only its first
- * letter goes small („Nicht stören, bis zur Arbeitszeit“).
+ * letter goes small („Nicht stören, bis zur Arbeitszeit“). A [long] value (the status
+ * message) takes the room the title leaves and is cut off there.
  */
 @Composable
-private fun NavRow(icon: ImageVector, title: String, value: String? = null, onClick: () -> Unit) {
+private fun NavRow(icon: ImageVector, title: String, value: String? = null, long: Boolean = false, onClick: () -> Unit) {
     val colors = LocalTalkColors.current
     Row(
         Modifier
@@ -234,8 +239,21 @@ private fun NavRow(icon: ImageVector, title: String, value: String? = null, onCl
     ) {
         Icon(icon, null, tint = colors.muted, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(24.dp))
-        Text(title, style = ListType.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (value != null) Text(value, style = ListType.body, color = colors.muted, modifier = Modifier.padding(end = 8.dp))
+        if (long && value != null) {
+            Text(title, style = ListType.title, maxLines = 1)
+            Text(
+                value,
+                style = ListType.body,
+                color = colors.muted,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 16.dp, end = 8.dp),
+            )
+        } else {
+            Text(title, style = ListType.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (value != null) Text(value, style = ListType.body, color = colors.muted, modifier = Modifier.padding(end = 8.dp))
+        }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.muted)
     }
 }

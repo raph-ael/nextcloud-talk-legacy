@@ -136,7 +136,9 @@ internal fun DndPage(sessions: SessionManager, state: UiState, onBack: () -> Uni
         TextRow("Bis ich es ausschalte", !busy) { until(null) }
         Note(
             "Keine Benachrichtigungen und keine Anrufe, auf allen Geräten. Andere sehen den Status „Nicht stören“." +
-                if (dnd.importantSupported) " Ausnahmen: Chat in der Liste lange gedrückt halten, „Benachrichtigungen“." else "",
+                (if (dnd.importantSupported) " Ausnahmen: Chat in der Liste lange gedrückt halten, „Benachrichtigungen“." else "") +
+                // docs/status.md: the server knows one status at a time.
+                if (state.ownStatus.kind == "invisible") " „Als offline anzeigen“ endet damit." else "",
         )
         SectionDivider()
         // What it shows and what is still on its way belongs to this account alone.

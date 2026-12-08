@@ -136,7 +136,7 @@ private fun ContactsStep(sessions: SessionManager, onBack: () -> Unit, onNewGrou
                 }
                 item(key = "h") { SectionTitle("Kontakte") }
                 userResults(search) { user ->
-                    PersonRow(sessions, user.name, user.id, user.subline, onClick = {
+                    PersonRow(sessions, user.name, user.id, personSubline(user), status = user.status, onClick = {
                         if (busy) return@PersonRow
                         busy = true
                         scope.launch {
@@ -224,7 +224,8 @@ fun MemberPicker(
                 userResults(search) { user ->
                     val isSelected = selected.any { it.id == user.id }
                     PersonRow(
-                        sessions, user.name, user.id, user.subline,
+                        sessions, user.name, user.id, personSubline(user),
+                        status = user.status,
                         modifier = Modifier.semantics(mergeDescendants = true) {
                             contentDescription = "${user.name}, " + if (isSelected) "ausgewählt" else "nicht ausgewählt"
                         },
@@ -318,7 +319,7 @@ private fun NameStep(
                 )
             }
             item(key = "h") { SectionTitle("Mitglieder · ${members.size}", Modifier.padding(top = 8.dp)) }
-            items(members, key = { "m-" + it.id }) { u -> PersonRow(sessions, u.name, u.id, u.subline) }
+            items(members, key = { "m-" + it.id }) { u -> PersonRow(sessions, u.name, u.id, personSubline(u), status = u.status) }
             item { Box(Modifier.height(88.dp)) }
         }
     }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
@@ -452,7 +453,7 @@ private fun RoomRow(
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(room.name, 48.dp, room.token, room.avatarVersion, sessions)
+        WithStatus(room.status, 48.dp) { Avatar(room.name, 48.dp, room.token, room.avatarVersion, sessions) }
         Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -497,7 +498,12 @@ private fun RoomRow(
                     Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(Color(0xFF2FB35A)))
                 }
                 if (room.unreadMention) Badge("@", colors.accent)
-                if (unread) Badge(if (room.unreadMessages > 99) "99+" else room.unreadMessages.toString(), countColor)
+                when {
+                    !unread -> {}
+                    // docs/status.md „Als ungelesen markieren“: a circle without a number.
+                    room.markedUnread -> Badge("", countColor, label = "Als ungelesen markiert")
+                    else -> Badge(if (room.unreadMessages > 99) "99+" else room.unreadMessages.toString(), countColor)
+                }
             }
         }
     }
@@ -508,10 +514,11 @@ private fun RoomRow(
 internal fun mutedBadge(): Color = if (isDarkTheme()) Color(0xFF5C5C61) else LocalTalkColors.current.muted
 
 @Composable
-internal fun Badge(text: String, color: Color, top: Dp = 2.dp) {
+internal fun Badge(text: String, color: Color, top: Dp = 2.dp, label: String? = null) {
     Box(
         Modifier
             .padding(top = top)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .heightIn(min = 22.dp)
             .widthIn(min = 22.dp)
             .clip(RoundedCornerShape(11.dp))

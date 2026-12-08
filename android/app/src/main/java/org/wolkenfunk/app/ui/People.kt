@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.wolkenfunk.app.SessionManager
 import org.wolkenfunk.app.media.decodeSampled
+import uniffi.talk_ffi.StatusView
 import uniffi.talk_ffi.UserView
 import java.io.ByteArrayOutputStream
 
@@ -79,7 +80,10 @@ fun UserAvatar(sessions: SessionManager, name: String, userId: String, size: Dp)
     }
 }
 
-/** A person in a list: avatar 40, name, optional muted subline and something on the right. */
+/**
+ * A person in a list: avatar 40, name, optional muted subline and something on the right.
+ * [status]: the sign at the avatar (docs/status.md).
+ */
 @Composable
 fun PersonRow(
     sessions: SessionManager,
@@ -87,6 +91,7 @@ fun PersonRow(
     userId: String,
     subline: String = "",
     modifier: Modifier = Modifier,
+    status: StatusView? = null,
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {},
 ) {
@@ -98,7 +103,7 @@ fun PersonRow(
             .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        UserAvatar(sessions, name, userId, 40.dp)
+        WithStatus(status, 40.dp) { UserAvatar(sessions, name, userId, 40.dp) }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = ListType.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -109,6 +114,9 @@ fun PersonRow(
         trailing()
     }
 }
+
+/** Second line of somebody to pick: the status message, else what the server says about them (docs/status.md). */
+fun personSubline(user: UserView): String = user.status?.text?.ifEmpty { null } ?: user.subline
 
 /** A row whose icon sits in a filled accent circle („Neue Gruppe“, „Mitglieder hinzufügen“). */
 @Composable

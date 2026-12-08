@@ -409,6 +409,11 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                 },
                 title = {
                     val infoLabel = if (isGroupRoom(room)) "Gruppeneinstellungen" else "Chat-Info"
+                    // docs/connection.md: spinner next to the name, „Keine Verbindung“ below it.
+                    val hint = connectionHint(state)
+                    // docs/status.md: „Online · 🏡 Homeoffice“ in that place.
+                    val status = room.status?.line.orEmpty()
+                    val below = if (hint == ConnectionHint.OFFLINE) "Keine Verbindung" else status
                     if (searchText != null) {
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { focus.requestFocus() }
@@ -432,13 +437,17 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClickLabel = infoLabel, onClick = onOpenInfo)
-                            .semantics(mergeDescendants = true) { contentDescription = infoLabel },
+                            // Read as a whole: who, how they are, where the tap leads.
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = listOf(room.name, below, infoLabel).filter { it.isNotEmpty() }.joinToString(", ")
+                            },
                     ) {
-                        Avatar(room.name, 36.dp, room.token, room.avatarVersion, sessions)
+                        WithStatus(room.status, 36.dp, labelled = false) { Avatar(room.name, 36.dp, room.token, room.avatarVersion, sessions) }
                         Spacer(Modifier.width(12.dp))
-                        // docs/connection.md: spinner next to the name, „Keine Verbindung“ below it.
-                        val hint = connectionHint(state)
-                        TitleWithConnection(offline = hint == ConnectionHint.OFFLINE) {
+                        // A chat that showed a status once keeps name and line together, also for „Keine Verbindung“.
+                        var hadStatus by remember(room.token) { mutableStateOf(false) }
+                        if (status.isNotEmpty()) hadStatus = true
+                        TitleWithConnection(offline = hint == ConnectionHint.OFFLINE, status = status, together = hadStatus) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     room.name,
@@ -560,7 +569,8 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                 JumpToEnd(
                     listState,
                     toEnd,
-                    maxOf(room.unreadMessages.toInt(), arrived),
+                    // Marked as unread: no number at the arrow (docs/status.md).
+                    if (room.markedUnread) 0 else maxOf(room.unreadMessages.toInt(), arrived),
                     window,
                     onLeaveWindow = { sessions.leaveWindow(room.token) },
                     Modifier.align(Alignment.BottomEnd),

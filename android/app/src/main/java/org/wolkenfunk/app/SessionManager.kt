@@ -90,6 +90,7 @@ import uniffi.talk_ffi.MediaSummary
 import uniffi.talk_ffi.MediaTab
 import uniffi.talk_ffi.MessageKind
 import uniffi.talk_ffi.MessageView
+import uniffi.talk_ffi.OwnStatusView
 import uniffi.talk_ffi.PendingMessage
 import uniffi.talk_ffi.PendingState
 import uniffi.talk_ffi.MemberView
@@ -101,6 +102,7 @@ import uniffi.talk_ffi.ReplyPreview
 import uniffi.talk_ffi.RoomView
 import uniffi.talk_ffi.SectionView
 import uniffi.talk_ffi.SendError
+import uniffi.talk_ffi.StatusPreset
 import uniffi.talk_ffi.TalkSession
 import uniffi.talk_ffi.newReferenceId
 import uniffi.talk_ffi.pushChatParts
@@ -250,10 +252,17 @@ data class UiState(
     val accounts: List<AccountView> = emptyList(),
     /** „Nicht stören“ of the shown account (docs/do-not-disturb.md). */
     val dnd: DndView = NO_DND,
+    /** The own status of the shown account (docs/status.md). */
+    val ownStatus: OwnStatusView = NO_STATUS,
 )
 
 /** Until the account's session says otherwise: no row, no moon, no exception in the chat menu. */
 val NO_DND = DndView(supported = false, importantSupported = false, on = false, until = null, bySchedule = false)
+
+/** Until the account's session says otherwise: no row „Status“. */
+val NO_STATUS = OwnStatusView(
+    supported = false, kind = "offline", icon = "", message = "", text = "", clearAt = null, stuck = false, byServer = null, end = "free",
+)
 
 /** Server address as shown everywhere (docs/accounts.md): without scheme and trailing slash. */
 fun shownServer(server: String) = server.trim().removePrefix("https://").removePrefix("http://").trimEnd('/')
@@ -423,7 +432,12 @@ class SessionManager(private val context: Context) {
         }
         // Leaving the app with unsent messages: hand them to the background worker.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStop(owner: LifecycleOwner) = scheduleOutboxIfNeeded()
+            override fun onStart(owner: LifecycleOwner) = updatePresence()
+
+            override fun onStop(owner: LifecycleOwner) {
+                updatePresence()
+                scheduleOutboxIfNeeded()
+            }
 
             // Back in front: open connections are often dead by now, so the core retries at
             // once (docs/connection.md). With a chat open the user sees it, its notification goes.
@@ -435,6 +449,29 @@ class SessionManager(private val context: Context) {
                 refreshShortcuts()
             }
         })
+    }
+
+    /** What the sessions were told last (docs/status.md „Wann man online ist“); `null`: nothing yet. Main thread. */
+    private var presence: String? = null
+    /** A ringing call brought its screen to the front, not the user. */
+    private var rungToFront = false
+
+    /**
+     * Online while the app is in front, for every account. A start by a push never brings
+     * it there, so it tells the server nothing; neither does a call that rings its screen
+     * to the front, unless it is answered.
+     */
+    private fun updatePresence() {
+        val front = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val call = _call.value?.state
+        val answered = call == CallState.CONNECTING || call == CallState.CONNECTED || call == CallState.RECONNECTING
+        val ringing = call == CallState.INCOMING || (rungToFront && !answered)
+        rungToFront = front && presence != "active" && ringing
+        if (rungToFront) return
+        val next = if (front) "active" else "gone"
+        if (next == presence || (presence == null && next == "gone")) return
+        presence = next
+        for (rt in runtimes.values) rt.session.setPresence(next)
     }
 
     /** All running sessions, for the background worker (empty when signed out). */
@@ -452,6 +489,8 @@ class SessionManager(private val context: Context) {
         val s = TalkSession(entry.server, entry.loginName, appPassword, ClientPlatform.ANDROID, rt, entry.dir)
         rt.session = s
         s.setMediaEngine(media)
+        // An account added or started while the app is in front is online like the others.
+        if (presence == "active") s.setPresence("active")
         rt.rooms = s.rooms()
         rt.badge = s.badge().chats.toInt()
         refreshIdentity(rt)
@@ -525,6 +564,7 @@ class SessionManager(private val context: Context) {
             connectionSince = rt.connectionSince,
             accounts = accountViews(),
             dnd = rt.session.dnd(),
+            ownStatus = rt.session.ownStatus(),
         )
         _recordings.value = rt.recordings
         _recordingsBusy.value = emptySet()
@@ -1310,6 +1350,7 @@ class SessionManager(private val context: Context) {
                         callOwner = null
                     }
                     _call.value = event.call
+                    updatePresence()
                     calls.onCall(event.call)
                 }
             }
@@ -1332,6 +1373,9 @@ class SessionManager(private val context: Context) {
             // Per account: the one shown reads its own again when it comes to the front (`activate`).
             is CoreEvent.DndChanged -> scope.launch {
                 _state.update { if (it.accountId == rt.id) it.copy(dnd = event.dnd) else it }
+            }
+            is CoreEvent.StatusChanged -> scope.launch {
+                _state.update { if (it.accountId == rt.id) it.copy(ownStatus = event.status) else it }
             }
         }
     }
@@ -1437,7 +1481,15 @@ class SessionManager(private val context: Context) {
     private fun onRooms(rt: Runtime, rooms: List<RoomView>) {
         val before = _state.value
         if (before.accountId != rt.id) return
-        _state.update { if (it.accountId == rt.id) it.copy(rooms = rooms, roomsRev = it.roomsRev + 1) else it }
+        // The open chat was marked as unread on another device: it stays so (docs/status.md).
+        val open = before.activeToken
+        val marked = open != null && rooms.find { it.token == open }?.markedUnread == true
+        if (!marked) heldUnread = null
+        else if (before.rooms.find { it.token == open }?.markedUnread != true) heldUnread = open
+        _state.update {
+            if (it.accountId != rt.id) it
+            else it.copy(rooms = rooms, roomsRev = it.roomsRev + 1, unreadLine = it.unreadLine?.takeUnless { l -> marked && l.token == open })
+        }
         val active = before.activeToken ?: return
         val gone = before.rooms.find { it.token == active } ?: return
         if (rooms.any { it.token == active }) return
@@ -1554,6 +1606,12 @@ class SessionManager(private val context: Context) {
     suspend fun dndAction(action: suspend (TalkSession) -> String?): Boolean =
         scope.async { groupAction(action) }.await()
 
+    /** A change on the page „Status“ (docs/status.md); like [dndAction]. */
+    suspend fun statusAction(action: suspend (TalkSession) -> String?): Boolean = dndAction(action)
+
+    /** The suggestions of the page „Status“ (docs/status.md), for the account shown now. */
+    suspend fun statusPresets(): List<StatusPreset> = runCatching { session?.statusPresets() }.getOrNull().orEmpty()
+
     /** „Auch bei „Nicht stören““ is offered in the chat menu of the shown account. */
     fun importantSupported(): Boolean = _state.value.dnd.importantSupported
 
@@ -1660,6 +1718,7 @@ class SessionManager(private val context: Context) {
             return
         }
         previous?.let { s.closeChat(it) }
+        heldUnread = null
         // Cached messages and unsent ones (both survive restarts): shown in the first frame.
         val cached = s.cachedChat(token)
         chatAtBottom = true
@@ -1706,7 +1765,7 @@ class SessionManager(private val context: Context) {
     }
 
     private fun unreadLineAtOpening(token: String): UnreadLine? =
-        _state.value.rooms.find { it.token == token }?.takeIf { it.lastReadMessage > 0 }
+        _state.value.rooms.find { it.token == token }?.takeIf { it.lastReadMessage > 0 && !it.markedUnread }
             ?.let { UnreadLine(token, it.lastReadMessage, it.unreadMessages.toInt()) }
 
     /**
@@ -1758,6 +1817,7 @@ class SessionManager(private val context: Context) {
         val below = st.returnTo.lastOrNull { t -> st.rooms.any { it.token == t } }
         if (below != null) return showRoom(below, followed = false, nav = Nav.BACK)
         session?.closeChat(token)
+        heldUnread = null
         jumpSeq++
         _state.update { it.copy(activeToken = null, unreadLine = null, jump = null, returnTo = emptyList(), navBack = true) }
     }
@@ -2452,12 +2512,19 @@ class SessionManager(private val context: Context) {
         }
     }
 
+    /**
+     * The chat that was marked as unread while it stood open here: it is not read again
+     * until it is opened anew or something new comes (docs/status.md). Main thread.
+     */
+    private var heldUnread: String? = null
+
     /** Marks the newest message read while the chat is visible and the app is in front. */
     fun markVisibleRead(token: String) {
         val s = session ?: return
         if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         val st = _state.value
         val room = st.rooms.find { it.token == token } ?: return
+        if (room.markedUnread && heldUnread == token) return
         val chat = st.chats[token] ?: return
         // In a window into the history the read marker does not move (docs/search.md).
         if (chat.hasNewer) return

@@ -126,10 +126,16 @@ private fun MainEntries(
     val arrow: @Composable () -> Unit = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted) }
     MenuHeader(sessions, room)
     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = LocalTalkColors.current.chip)
+    // docs/settings.md „Chat-Menü“: read or unread, favourite, notifications, folders, info.
     if (room.unreadMessages > 0) {
         SettingRow(TalkIcons.MarkRead, "Als gelesen markieren", onClick = {
             onDismiss()
             sessions.chatAction { it.markRoomRead(room.token) }
+        })
+    } else {
+        SettingRow(TalkIcons.MarkUnread, "Als ungelesen markieren", onClick = {
+            onDismiss()
+            sessions.chatAction { it.markRoomUnread(room.token) }
         })
     }
     val favorite = room.isFavorite
@@ -141,6 +147,13 @@ private fun MainEntries(
             sessions.chatAction { it.setFavorite(room.token, !favorite) }
         },
     )
+    SettingRow(
+        Icons.Filled.Notifications,
+        "Benachrichtigungen",
+        notificationLabel(room.notificationLevel.toInt()),
+        onClick = { onOpen(MenuSheet.NOTIFICATIONS) },
+        trailing = arrow,
+    )
     if (foldersSupported) {
         SettingRow(TalkIcons.Folder, "Zu Ordner hinzufügen", onClick = { onOpen(MenuSheet.FOLDERS) }, trailing = arrow)
     }
@@ -150,13 +163,6 @@ private fun MainEntries(
             sessions.chatAction { it.setRoomFolders(room.token, room.tagIds - folder.id) }
         })
     }
-    SettingRow(
-        Icons.Filled.Notifications,
-        "Benachrichtigungen",
-        notificationLabel(room.notificationLevel.toInt()),
-        onClick = { onOpen(MenuSheet.NOTIFICATIONS) },
-        trailing = arrow,
-    )
     if (isGroupRoom(room)) SettingRow(Icons.Filled.Settings, "Gruppeneinstellungen", onClick = onGroupSettings)
     else SettingRow(Icons.Outlined.Info, "Chat-Info", onClick = onGroupSettings)
 }
