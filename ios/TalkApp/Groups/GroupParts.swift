@@ -9,11 +9,12 @@ struct PersonRow<Trailing: View>: View {
     let name: String
     var subline = ""
     var userId = ""
+    var status: StatusView? = nil
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
         HStack(spacing: 14) {
-            PersonAvatar(name: name, userId: userId, size: 40)
+            PersonAvatar(name: name, userId: userId, size: 40, status: status)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
                     .font(.system(size: 16))
@@ -35,9 +36,14 @@ struct PersonRow<Trailing: View>: View {
 }
 
 extension PersonRow where Trailing == EmptyView {
-    init(name: String, subline: String = "", userId: String = "") {
-        self.init(name: name, subline: subline, userId: userId) { EmptyView() }
+    init(name: String, subline: String = "", userId: String = "", status: StatusView? = nil) {
+        self.init(name: name, subline: subline, userId: userId, status: status) { EmptyView() }
     }
+}
+
+extension UserView {
+    /// Below the name: the status message, else what the server says about the person.
+    var rowText: String { status.map(\.text).flatMap { $0.isEmpty ? nil : $0 } ?? subline }
 }
 
 /// Round check mark: an empty muted circle, or filled in accent with a white tick.

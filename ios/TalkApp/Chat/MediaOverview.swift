@@ -15,13 +15,21 @@ struct ChatInfoView: View {
                 List {
                     Section {
                         VStack(spacing: 12) {
-                            Avatar(name: room.name, size: 80, token: token, version: room.avatarVersion)
+                            Avatar(name: room.name, size: 80, token: token, version: room.avatarVersion, status: room.status)
                             Text(room.name)
                                 .font(.system(size: 24, weight: .semibold))
                                 .foregroundStyle(Talk.onSurface)
                                 .multilineTextAlignment(.center)
                                 .accessibilityAddTraits(.isHeader)
                                 .accessibilityIdentifier("chat-info-name")
+                            if let line = room.status?.line, !line.isEmpty {
+                                Text(line)
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Talk.muted)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.top, -6)
+                                    .accessibilityIdentifier("chat-info-status")
+                            }
                         }
                         .frame(maxWidth: .infinity)
                     }

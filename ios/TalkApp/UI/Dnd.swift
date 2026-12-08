@@ -127,7 +127,8 @@ private struct DndPage: View {
         } footer: {
             Text("Keine Benachrichtigungen und keine Anrufe, auf allen Geräten. Andere sehen den Status „Nicht stören“."
                 + (store.dnd.importantSupported
-                    ? " Ausnahmen: Chat in der Liste lange gedrückt halten, „Benachrichtigungen“." : ""))
+                    ? " Ausnahmen: Chat in der Liste lange gedrückt halten, „Benachrichtigungen“." : "")
+                + (store.ownStatus.invisible ? " „Als offline anzeigen“ endet damit." : ""))
                 .font(.system(size: 13))
                 .foregroundStyle(Talk.muted)
         }

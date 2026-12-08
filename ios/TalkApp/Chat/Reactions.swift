@@ -330,6 +330,8 @@ struct PersonAvatar: View {
     let size: CGFloat
     /// Another account than the active one (account menu, call of an inactive account).
     var account: String? = nil
+    /// The sign at the lower right (docs/status.md).
+    var status: StatusView? = nil
     @State private var image: UIImage?
     @Environment(\.colorScheme) private var scheme
 
@@ -352,5 +354,6 @@ struct PersonAvatar: View {
             guard !userId.isEmpty else { return }
             image = await CallAvatars.shared.image(userId, dark: scheme == .dark, account: owner)
         }
+        .statusSign(status, size: size)
     }
 }

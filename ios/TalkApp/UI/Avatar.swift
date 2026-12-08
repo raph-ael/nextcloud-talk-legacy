@@ -11,6 +11,8 @@ struct Avatar: View {
     var version: String = ""
     /// Another account than the active one (call of an inactive account).
     var account: String? = nil
+    /// The sign at the lower right (docs/status.md).
+    var status: StatusView? = nil
 
     @Environment(\.colorScheme) private var scheme
     @State private var image: UIImage?
@@ -46,6 +48,7 @@ struct Avatar: View {
             image = await media.avatar(token, version, dark: dark)
         }
         .accessibilityHidden(true)
+        .statusSign(status, size: size)
     }
 
     private var isNoteToSelf: Bool {

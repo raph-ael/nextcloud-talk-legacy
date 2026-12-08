@@ -284,6 +284,21 @@ struct RoomListView: View {
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .listRowBackground(Talk.background)
         .listRowSeparator(.hidden)
+        // Like Signal; a full swipe takes the first one.
+        .swipeActions(edge: .leading) {
+            Button { ReadChange.run(store, room) } label: {
+                Label(room.unreadMessages > 0 ? "Gelesen" : "Ungelesen", systemImage: ReadChange.icon(room))
+            }
+            .tint(Talk.accent)
+            .accessibilityLabel(ReadChange.title(room))
+            .accessibilityIdentifier("swipe-read")
+            Button { FavoriteChange.run(store, room) } label: {
+                Label("Favorit", systemImage: FavoriteChange.icon(room))
+            }
+            .tint(.orange)
+            .accessibilityLabel(FavoriteChange.title(room))
+            .accessibilityIdentifier("swipe-favorite")
+        }
         // Chat menu (docs/settings.md); VoiceOver offers it as an action of the row.
         .contextMenu {
             ChatMenu(store: store, room: room) { token in
@@ -328,7 +343,7 @@ private struct RoomRow: View {
     var body: some View {
         let unread = room.unreadMessages > 0
         HStack(spacing: 16) {
-            Avatar(name: room.name, size: 48, token: room.token, version: room.avatarVersion)
+            Avatar(name: room.name, size: 48, token: room.token, version: room.avatarVersion, status: room.status)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -359,7 +374,12 @@ private struct RoomRow: View {
                         Circle().fill(Talk.callDot).frame(width: 8, height: 8).padding(.top, 6)
                     }
                     if room.unreadMention { Badge(text: "@") }
-                    if unread { Badge(text: room.unreadMessages > 99 ? "99+" : "\(room.unreadMessages)", quiet: quiet) }
+                    if room.markedUnread {
+                        // "Als ungelesen markieren": no number.
+                        Badge(text: "", quiet: quiet)
+                            .accessibilityElement()
+                            .accessibilityLabel("Als ungelesen markiert")
+                    } else if unread { Badge(text: room.unreadMessages > 99 ? "99+" : "\(room.unreadMessages)", quiet: quiet) }
                 }
             }
         }

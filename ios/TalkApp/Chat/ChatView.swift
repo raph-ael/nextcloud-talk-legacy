@@ -154,7 +154,7 @@ struct ChatView: View {
                     }
                     // In a window it is always there and leads back to the end (docs/search.md).
                     if showJump || window {
-                        let unread = Int(room?.unreadMessages ?? 0)
+                        let unread = room?.markedUnread == true ? 0 : Int(room?.unreadMessages ?? 0)
                         JumpToBottomButton(unread: window ? max(unread, chat?.heldUnread ?? 0) : unread) {
                             store.showEnd(token)
                             scrollTick += 1
@@ -415,10 +415,11 @@ struct ChatView: View {
         }
         if !searching { ToolbarItem(placement: .principal) {
             // docs/connection.md "Chat": spinner beside the name (its place is kept, nothing
-            // moves), "Keine Verbindung" under it once offline.
+            // moves), "Keine Verbindung" under it once offline, else the status (docs/status.md).
             let shown = store.connectionShown
+            let line = shown == .offline ? "Keine Verbindung" : room?.status?.line ?? ""
             let title = HStack(spacing: 10) {
-                Avatar(name: room?.name ?? "", size: 32, token: token, version: room?.avatarVersion ?? "")
+                Avatar(name: room?.name ?? "", size: 32, token: token, version: room?.avatarVersion ?? "", status: room?.status)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
                         Text(room?.name ?? "").font(.system(size: 17, weight: .semibold)).lineLimit(1)
@@ -426,8 +427,8 @@ struct ChatView: View {
                             .opacity(shown == .connecting ? 1 : 0)
                             .accessibilityHidden(shown != .connecting)
                     }
-                    if shown == .offline {
-                        Text("Keine Verbindung")
+                    if !line.isEmpty {
+                        Text(line)
                             .font(.system(size: 12))
                             .foregroundStyle(Talk.muted)
                             .lineLimit(1)
@@ -440,7 +441,7 @@ struct ChatView: View {
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(GroupInfoView.title(room))
-                    .accessibilityValue(room.name)
+                    .accessibilityValue(line.isEmpty ? room.name : "\(room.name), \(line)")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("chat-title")
             } else {

@@ -35,6 +35,11 @@ final class GroupTests: XCTestCase {
         return e
     }
 
+    /// Back to the head of the settings, whose rows are only built on screen.
+    private func top() {
+        for _ in 0..<5 where !(el("group-subtitle").exists && el("group-subtitle").isHittable) { app.swipeDown() }
+    }
+
     private func waitGone(_ e: XCUIElement, timeout: TimeInterval = 10, _ message: String) {
         let x = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: e)
         x.expectationDescription = message
@@ -144,21 +149,22 @@ final class GroupTests: XCTestCase {
 
         // Group link on and off.
         let link = app.switches["group-link"].firstMatch
-        XCTAssertTrue(link.exists)
+        for _ in 0..<5 where !link.exists || !link.isHittable { app.swipeUp() }
         link.switches.firstMatch.tap()
-        waitLabel(subtitle, "Gruppe mit Link · 2 Mitglieder")
-        app.swipeUp()
         XCTAssertTrue(el("group-link-url").waitForExistence(timeout: 10), "link not shown")
         XCTAssertTrue(el("group-link-copy").exists)
         XCTAssertTrue(el("group-link-share").exists)
         shot("link")
+        top()
+        waitLabel(subtitle, "Gruppe mit Link · 2 Mitglieder")
+        for _ in 0..<5 where !link.exists || !link.isHittable { app.swipeUp() }
         link.switches.firstMatch.tap()
         waitGone(el("group-link-url"), "link still shown")
+        top()
         waitLabel(subtitle, "Gruppe · 2 Mitglieder")
-        app.swipeDown()
 
         // Moderator rights for Bot B and back.
-        let member = el("member:\(bot)")
+        let member = scrollTo("member:\(bot)")
         member.tap()
         XCTAssertTrue(app.buttons["member-moderator"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["member-moderator"].label, "Zum Moderator machen")
@@ -175,14 +181,18 @@ final class GroupTests: XCTestCase {
         member.tap()
         app.buttons["member-remove"].tap()
         app.buttons["Entfernen"].firstMatch.tap()
+        waitGone(member, "still a member")
+        top()
         waitLabel(subtitle, "Gruppe · 1 Mitglied")
-        el("members-add").tap()
+        scrollTo("members-add").tap()
         searchBot()
         let pick = el("pick:\(bot)")
         XCTAssertTrue(pick.waitForExistence(timeout: 10), "bot not offered")
         pick.tap()
         XCTAssertEqual(app.buttons["members-next"].label, "Hinzufügen (1)")
         app.buttons["members-next"].tap()
+        XCTAssertTrue(member.waitForExistence(timeout: 10), "not added again")
+        top()
         waitLabel(subtitle, "Gruppe · 2 Mitglieder")
 
         // Leave as the only moderator: Bot B takes over first.
@@ -208,7 +218,8 @@ final class GroupTests: XCTestCase {
         contact.tap()
         let title = el("chat-title")
         XCTAssertTrue(title.waitForExistence(timeout: 20), "1:1 not opened")
-        XCTAssertEqual(title.value as? String, bot)
+        // The status may follow the name (docs/status.md).
+        XCTAssertTrue((title.value as? String ?? "").hasPrefix(bot))
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         let name = "Test iOS leer \(Int(Date().timeIntervalSince1970))"

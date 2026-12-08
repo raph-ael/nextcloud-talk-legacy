@@ -151,8 +151,8 @@ struct GroupInfoView: View {
             ForEach(shown, id: \.attendeeId) { m in
                 Button { if !m.isSelf { sheet = .member(m) } } label: {
                     PersonRow(
-                        name: m.isSelf ? "Du" : m.name, subline: Self.subline(m),
-                        userId: m.actorType == "users" ? m.actorId : ""
+                        name: m.isSelf ? "Du" : m.name, subline: Self.rowText(m),
+                        userId: m.actorType == "users" ? m.actorId : "", status: m.isSelf ? nil : m.status
                     ) {
                         if m.isModerator || m.isOwner {
                             Text("Moderator").font(.system(size: 14)).foregroundStyle(Talk.muted)
@@ -163,6 +163,7 @@ struct GroupInfoView: View {
                 .allowsHitTesting(!m.isSelf)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(m.isModerator || m.isOwner ? "\(m.isSelf ? "Du" : m.name), Moderator" : (m.isSelf ? "Du" : m.name))
+                .accessibilityValue(m.isSelf ? "" : m.status?.line ?? "")
                 .accessibilityAddTraits(m.isSelf ? [] : .isButton)
                 .accessibilityIdentifier("member:\(m.isSelf ? "self" : m.name)")
                 .listRowBackground(Talk.groupedRow)
@@ -191,6 +192,12 @@ struct GroupInfoView: View {
         case "emails": "E-Mail"
         default: ""
         }
+    }
+
+    /// Below the name in a list: the status message of a user.
+    static func rowText(_ m: MemberView) -> String {
+        let sub = subline(m)
+        return sub.isEmpty && !m.isSelf ? m.status?.text ?? "" : sub
     }
 
     // MARK: Group link
@@ -584,7 +591,7 @@ private struct NewModeratorSheet: View {
                 }
                 ForEach(members, id: \.attendeeId) { m in
                     Button { pick(m) } label: {
-                        PersonRow(name: m.name, subline: GroupInfoView.subline(m), userId: m.actorType == "users" ? m.actorId : "") {
+                        PersonRow(name: m.name, subline: GroupInfoView.rowText(m), userId: m.actorType == "users" ? m.actorId : "", status: m.status) {
                             if busy == m.attendeeId { ProgressView() }
                         }
                     }

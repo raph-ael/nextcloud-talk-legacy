@@ -3,13 +3,14 @@ import UIKit
 
 /// Pages below "Einstellungen" (docs/settings.md), each a route on the navigation stack.
 enum SettingsPage: Hashable {
-    case dnd, appearance, notifications, about
+    case status, dnd, appearance, notifications, about
     /// "Chat-Ordner" (docs/folders.md) and one own folder opened for editing.
     case folders, folder(String)
 
     @MainActor @ViewBuilder
     func view(store: SessionStore) -> some View {
         switch self {
+        case .status: StatusSettingsView(store: store)
         case .dnd: DndSettingsView(store: store)
         case .appearance: AppearanceSettingsView(store: store)
         case .folders: FolderSettingsView(store: store)
@@ -69,6 +70,9 @@ struct SettingsView: View {
             accounts
 
             Section {
+                if store.ownStatus.supported {
+                    row(.status, icon: "face.smiling", title: "Status", value: store.ownStatus.rowValue, spoken: store.ownStatus.rowValue)
+                }
                 if store.dnd.supported {
                     row(.dnd, icon: "moon", title: "Nicht stören", value: store.dnd.label(now: now))
                 }
@@ -124,8 +128,8 @@ struct SettingsView: View {
         }
     }
 
-    /// `value`: a state at the right ("Aus"), also in the label.
-    private func row(_ page: SettingsPage, icon: String, title: String, value: String? = nil) -> some View {
+    /// `value`: a state at the right ("Aus"), also in the label, there as `spoken` or in lower case.
+    private func row(_ page: SettingsPage, icon: String, title: String, value: String? = nil, spoken: String? = nil) -> some View {
         NavigationLink(value: Route.settingsPage(page)) {
             HStack {
                 // The title keeps its width; a long state ("Bis zur Arbeitszeit") gets smaller.
@@ -140,7 +144,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .accessibilityLabel(value.map { "\(title), \($0.lowercased())" } ?? title)
+        .accessibilityLabel((spoken ?? value?.lowercased()).map { "\(title), \($0)" } ?? title)
         .accessibilityIdentifier("settings:\(title)")
         .listRowBackground(Talk.groupedRow)
     }

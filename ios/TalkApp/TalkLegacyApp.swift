@@ -50,6 +50,7 @@ struct TalkLegacyApp: App {
             switch phase {
             case .active:
                 BackgroundSender.shared.enteredForeground()
+                store.setPresence("active")
                 if let token = store.activeToken { store.markVisibleRead(token) }
                 store.cameToFront()
             case .inactive:
@@ -57,6 +58,7 @@ struct TalkLegacyApp: App {
                 store.voice.interrupt()
             case .background:
                 store.voice.interrupt()
+                store.setPresence("gone")
                 BackgroundSender.shared.enteredBackground()
             @unknown default:
                 break

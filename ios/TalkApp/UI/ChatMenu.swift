@@ -1,5 +1,29 @@
 import SwiftUI
 
+/// "Als gelesen markieren", without anything unread "Als ungelesen markieren" (docs/status.md):
+/// in the chat menu and when swiping a row to the right.
+@MainActor
+enum ReadChange {
+    static func title(_ r: RoomView) -> String { r.unreadMessages > 0 ? "Als gelesen markieren" : "Als ungelesen markieren" }
+    static func icon(_ r: RoomView) -> String { r.unreadMessages > 0 ? "checkmark.message" : "message.badge" }
+
+    static func run(_ store: SessionStore, _ r: RoomView) {
+        let read = r.unreadMessages > 0
+        store.menuChange { read ? await $0.markRoomRead(token: r.token) : await $0.markRoomUnread(token: r.token) }
+    }
+}
+
+/// The favourite, in the same two places.
+@MainActor
+enum FavoriteChange {
+    static func title(_ r: RoomView) -> String { r.isFavorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen" }
+    static func icon(_ r: RoomView) -> String { r.isFavorite ? "star.slash" : "star" }
+
+    static func run(_ store: SessionStore, _ r: RoomView) {
+        store.menuChange { await $0.setFavorite(token: r.token, on: !r.isFavorite) }
+    }
+}
+
 /// Chat menu on a row of the conversation list (docs/settings.md "Chat-Menü"), opened by a
 /// long press as a context menu. Changes go to the core; errors come back as toasts.
 /// Favorite and "Als gelesen" show at once (the core sends `RoomsChanged` first).
@@ -12,21 +36,14 @@ struct ChatMenu: View {
     private var token: String { room.token }
 
     var body: some View {
-        if room.unreadMessages > 0 {
-            Button("Als gelesen markieren", systemImage: "checkmark.message") {
-                store.menuChange { await $0.markRoomRead(token: token) }
-            }
-        }
-        Button(room.isFavorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen",
-               systemImage: room.isFavorite ? "star.slash" : "star") {
-            let on = !room.isFavorite
-            store.menuChange { await $0.setFavorite(token: token, on: on) }
-        }
+        // The order of Signal: read, pinned (here favourite), notifications, folders.
+        Button(ReadChange.title(room), systemImage: ReadChange.icon(room)) { ReadChange.run(store, room) }
+        Button(FavoriteChange.title(room), systemImage: FavoriteChange.icon(room)) { FavoriteChange.run(store, room) }
+        notifications
         if store.foldersSupported {
             folders
             removeFromFolder
         }
-        notifications
         Button(GroupInfoView.title(room), systemImage: GroupInfoView.applies(room) ? "gearshape" : "info.circle") {
             store.openGroupSettings(token)
         }

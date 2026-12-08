@@ -185,6 +185,8 @@ final class SessionStore {
     private(set) var participantsVersion: [String: Int] = [:]
     /// "Nicht stören" of the active account (docs/do-not-disturb.md).
     private(set) var dnd = DndView.unknown
+    /// The own status of the active account (docs/status.md).
+    private(set) var ownStatus = OwnStatusView.unknown
     /// The user's own recordings nobody else sees yet, newest first (docs/calls.md "Nach dem Anruf").
     private(set) var recordings: [RecordingNotice] = []
     /// Notices whose share/dismiss request is running.
@@ -194,6 +196,9 @@ final class SessionStore {
     @ObservationIgnored private var callSummariesAsked = Set<String>()
     /// Scene in the foreground (marking read, failure notifications).
     var foreground = true
+    /// What the server hears about us (docs/status.md "Wann man online ist"). Nil until the app
+    /// was in front: a start by a push tells nothing.
+    @ObservationIgnored private var presence: String?
 
     /// The active account's session.
     @ObservationIgnored private(set) var session: TalkSession?
@@ -437,6 +442,7 @@ final class SessionStore {
             return nil
         }
         s.setMediaEngine(media: callMedia)
+        if let presence { s.setPresence(presence: presence) }
         let rt = AccountRuntime(account: a, session: s, bridge: bridge)
         runtimes[a.id] = rt
         badges[a.id] = s.badge()
@@ -515,6 +521,7 @@ final class SessionStore {
             folder = "all"
             recordings = rt.session.recordingNotices()
             dnd = rt.session.dnd()
+            ownStatus = rt.session.ownStatus()
             connectionShown = .online
             setConnection(rt.connection)
             if !devRun { AccountList.active = id }
@@ -692,6 +699,7 @@ final class SessionStore {
         rooms = []
         recordings = []
         dnd = .unknown
+        ownStatus = .unknown
         recordingBusy = []
         forgetCallSummaries()
         unreadLine = nil
@@ -974,6 +982,8 @@ final class SessionStore {
         case .dndChanged(let dnd):
             // An inactive account's state is read when it becomes active.
             if active { self.dnd = dnd }
+        case .statusChanged(let status):
+            if active { ownStatus = status }
         }
     }
 
@@ -1214,7 +1224,10 @@ final class SessionStore {
         // marked read, and the list may not know the newest message yet. Nothing is read
         // until the list has opened (at the line or at the bottom) and says where it is.
         if let room = room(token), room.lastReadMessage > 0 {
-            unreadLine = UnreadLine(token: token, from: room.lastReadMessage, base: Int(room.unreadMessages))
+            // Only marked as unread (docs/status.md): no line, like a chat without anything new.
+            unreadLine = room.markedUnread
+                ? UnreadLine(token: token, from: .max, base: 0)
+                : UnreadLine(token: token, from: room.lastReadMessage, base: Int(room.unreadMessages))
         } else {
             unreadLine = nil
         }
@@ -1856,6 +1869,19 @@ final class SessionStore {
     func openFolderSettings(edit id: String? = nil) {
         closeRoom()
         listPath = [.settings, .settingsPage(.folders)] + (id.map { [.settingsPage(.folder($0))] } ?? [])
+    }
+
+    // MARK: - Status (docs/status.md)
+
+    /// `active` while the app is in front, `gone` in the background; for all accounts.
+    func setPresence(_ presence: String) {
+        self.presence = presence
+        for rt in allRuntimes { rt.session.setPresence(presence: presence) }
+    }
+
+    /// After a change on the page "Status", which then need not wait for the event.
+    func readOwnStatus(_ s: TalkSession) {
+        if s === session { ownStatus = s.ownStatus() }
     }
 
     // MARK: - Chat menu (docs/settings.md)

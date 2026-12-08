@@ -85,7 +85,7 @@ private struct ContactsView: View {
                 case .done(let users):
                     ForEach(users, id: \.id) { u in
                         Button { open(u) } label: {
-                            PersonRow(name: u.name, subline: u.subline, userId: u.id) {
+                            PersonRow(name: u.name, subline: u.rowText, userId: u.id, status: u.status) {
                                 if opening == u.id { ProgressView() }
                             }
                         }
@@ -158,11 +158,12 @@ struct MemberPicker: View {
                 ForEach(users, id: \.id) { u in
                     let on = picked.contains { $0.id == u.id }
                     Button { toggle(u) } label: {
-                        PersonRow(name: u.name, subline: u.subline, userId: u.id) { RoundCheck(selected: on) }
+                        PersonRow(name: u.name, subline: u.rowText, userId: u.id, status: u.status) { RoundCheck(selected: on) }
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(u.name), \(on ? "ausgewählt" : "nicht ausgewählt")")
+                    .accessibilityValue(u.status?.line ?? "")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("pick:\(u.name)")
                     .rowStyle()
@@ -252,7 +253,7 @@ private struct NameGroupView: View {
             if !members.isEmpty {
                 Section {
                     ForEach(members, id: \.id) { u in
-                        PersonRow(name: u.name, subline: u.subline, userId: u.id).rowStyle()
+                        PersonRow(name: u.name, subline: u.rowText, userId: u.id, status: u.status).rowStyle()
                     }
                 } header: {
                     Text("Mitglieder · \(members.count)")
