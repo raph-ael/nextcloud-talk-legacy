@@ -79,6 +79,7 @@ struct CallCardView: View {
 /// The recording of a call: the player of voice messages; a video opens in Nextcloud.
 struct CallRecordingView: View {
     let file: FileAttachment
+    var page = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -89,7 +90,7 @@ struct CallRecordingView: View {
         } else {
             AudioPlayerView(
                 source: SessionStore.shared.voice.source(file), size: file.size,
-                textColor: Talk.bubbleOtherText, metaColor: Talk.muted, label: "Aufnahme"
+                textColor: Talk.bubbleOtherText, metaColor: Talk.muted, page: page, label: "Aufnahme"
             )
             .frame(maxWidth: 300)
         }
@@ -134,22 +135,27 @@ struct Capped: Layout {
     }
 }
 
-/// What the page of a call shows: a card in the chat or a recording that is still private.
+/// What the page of a call shows: a card in the chat, a recording that is still private, or an
+/// entry of the media overview.
 struct CallPageTarget: Identifiable {
     enum Source {
         case message(token: String, id: Int64)
         case notice(Int64)
+        case media(token: String, key: String)
     }
 
     let source: Source
     let title: String
     let recorded: String
     let recording: FileAttachment?
+    /// Kept for oneself (`MediaCall.private`).
+    var isPrivate = false
 
     var id: String {
         switch source {
         case .message(let token, let id): "\(token)/\(id)"
         case .notice(let id): "notice/\(id)"
+        case .media(let token, let key): "media/\(token)/\(key)"
         }
     }
 
@@ -167,12 +173,25 @@ struct CallPageTarget: Identifiable {
         recorded = n.recorded
         recording = n.recording
     }
+
+    init?(_ item: MediaItem, token: String) {
+        guard let call = item.call else { return nil }
+        source = .media(token: token, key: item.key)
+        title = call.title
+        recorded = call.recorded
+        recording = item.attachment
+        isPrivate = call.private
+    }
 }
 
 /// The page of a call: player, summary and the whole transcript, each with "Kopieren".
 struct CallPage: View {
     let target: CallPageTarget
+    /// "Für alle in den Chat stellen" of a kept recording; true closes the page.
+    var onShare: (() async -> Bool)?
     @Environment(\.dismiss) private var dismiss
+    @State private var found: FileAttachment?
+    @State private var sharing = false
     @State private var texts: CallTexts?
     @State private var error: String?
 
@@ -183,7 +202,21 @@ struct CallPage: View {
                     if !target.recorded.isEmpty {
                         Text(target.recorded).font(.system(size: 14)).foregroundStyle(Talk.muted)
                     }
-                    if let file = target.recording { CallRecordingView(file: file) }
+                    if let file = target.recording ?? found { CallRecordingView(file: file, page: true) }
+                    if target.isPrivate {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Die Aufnahme hast nur du.").font(.system(size: 14)).foregroundStyle(Talk.muted)
+                            if let onShare {
+                                RecordingButton(title: "Für alle in den Chat stellen", id: "call-page-share", primary: true, busy: sharing) {
+                                    sharing = true
+                                    Task {
+                                        if await onShare() { dismiss() }
+                                        sharing = false
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let texts {
                         if !texts.summary.isEmpty {
                             CallPageSection(title: "Zusammenfassung", text: texts.summary, markdown: true)
@@ -216,10 +249,18 @@ struct CallPage: View {
                 switch target.source {
                 case .message(let token, let id): texts = try await SessionStore.shared.callTexts(token, id)
                 case .notice(let id): texts = try await SessionStore.shared.recordingTexts(id)
+                case .media(let token, let key):
+                    guard let s = SessionStore.shared.session else { throw CancellationError() }
+                    texts = try await s.mediaCallTexts(token: token, key: key)
                 }
             } catch {
                 self.error = CallController.message(error, fallback: "Der Text konnte nicht geladen werden.")
             }
+        }
+        .task {
+            // The entry of a call may come without its recording.
+            guard target.recording == nil, case .media(let token, let key) = target.source else { return }
+            found = try? await SessionStore.shared.session?.mediaCallRecording(token: token, key: key)
         }
     }
 }

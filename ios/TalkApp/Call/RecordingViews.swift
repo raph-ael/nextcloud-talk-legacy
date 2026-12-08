@@ -160,8 +160,19 @@ private struct RecordingNoticeCard: View {
     }
 
     private func button(_ title: String, id: String, primary: Bool, action: @escaping () -> Void) -> some View {
-        let busy = store.recordingBusy.contains(notice.id)
-        return Button(action: action) {
+        RecordingButton(title: title, id: id, primary: primary, busy: store.recordingBusy.contains(notice.id), action: action)
+    }
+}
+
+struct RecordingButton: View {
+    let title: String
+    let id: String
+    let primary: Bool
+    let busy: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
                 .lineLimit(1)

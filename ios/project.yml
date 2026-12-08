@@ -87,6 +87,7 @@ targets:
         NSMicrophoneUsageDescription: Für Anrufe und zum Aufnehmen von Sprachnachrichten.
         NSCameraUsageDescription: Zum Aufnehmen und Senden von Fotos und für Videoanrufe.
         NSPhotoLibraryUsageDescription: Zum Senden von Fotos aus deiner Mediathek.
+        NSPhotoLibraryAddUsageDescription: Zum Sichern von Bildern aus einem Chat in deiner Mediathek.
         NSLocationWhenInUseUsageDescription: Wolkenfunk verwendet deinen Standort nur, wenn du ihn in einem Chat sendest.
         # The contact card view (ContactSend.swift) needs no access itself, but the binary uses
         # CNContactStore; the App Store check asks for a purpose string then.

@@ -340,6 +340,14 @@ final class VoiceManager {
         VoiceSource(key: "\(account)/file:\(a.id)", title: "Aufnahme", artist: "Anruf") { [weak self] in await self?.localFile(a) }
     }
 
+    /// A voice message or audio file in the media overview.
+    func source(_ item: MediaItem, _ a: FileAttachment) -> VoiceSource {
+        VoiceSource(
+            key: "\(account)/file:\(a.id)", title: a.voiceMessage ? "Sprachnachricht" : a.name,
+            artist: item.isOwn ? "Du" : item.author
+        ) { [weak self] in await self?.localFile(a) }
+    }
+
     func toggle(_ s: VoiceSource) {
         player.toggle(s.key, title: s.title, artist: s.artist, resolve: s.file)
     }

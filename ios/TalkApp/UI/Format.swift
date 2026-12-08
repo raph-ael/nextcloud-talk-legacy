@@ -24,6 +24,14 @@ enum Format {
     private static let monthDay = formatter("d. MMM")
     private static let day = formatter("EEE, d. MMM")
     private static let dayYear = formatter("d. MMM yyyy")
+    private static let month = formatter("LLLL")
+    private static let monthYear = formatter("LLLL yyyy")
+    private static let localTime: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return f
+    }()
     private static let fileStamp: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -65,6 +73,34 @@ enum Format {
             return day.string(from: value)
         }
         return dayYear.string(from: value)
+    }
+
+    /// Headings of the media overview (docs/media.md): Heute · Gestern · Diese Woche ·
+    /// Dieser Monat · November · Oktober 2025
+    static func mediaSection(_ unix: Int64, now: Date = Date()) -> String {
+        let c = calendar
+        let value = date(unix)
+        let d = c.dateComponents([.day], from: c.startOfDay(for: value), to: c.startOfDay(for: now)).day ?? 0
+        if d <= 0 { return "Heute" }
+        if d == 1 { return "Gestern" }
+        // Monday is the first day.
+        if d <= (c.component(.weekday, from: now) + 5) % 7 { return "Diese Woche" }
+        if !c.isDate(value, equalTo: now, toGranularity: .year) { return monthYear.string(from: value) }
+        return c.isDate(value, equalTo: now, toGranularity: .month) ? "Dieser Monat" : month.string(from: value)
+    }
+
+    /// When a recorded call began ("2026-12-07T22:15:19", local time).
+    static func callStart(_ started: String) -> Int64? {
+        localTime.date(from: started).map { Int64($0.timeIntervalSince1970) }
+    }
+
+    /// The first line of a summary in Markdown that is no heading, without its marks.
+    static func summaryLine(_ markdown: String) -> String {
+        let lines = markdown.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let heading = /^(#|\*\*[^*]+\*\*:?$)/
+        let line = lines.first { $0.firstMatch(of: heading) == nil } ?? lines.first ?? ""
+        return line.replacing(/^(#+|[-*•]|\d+\.)\s+/, with: "").replacing(/\*\*|__|`/, with: "")
     }
 
     static func sameDay(_ a: Int64, _ b: Int64) -> Bool {

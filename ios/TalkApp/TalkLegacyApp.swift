@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 import UserNotifications
 
@@ -67,7 +68,9 @@ struct TalkLegacyApp: App {
 /// Screens pushed on the conversation list.
 enum Route: Hashable {
     case chat(String)
+    /// Group settings, in other chats "Chat-Info".
     case groupInfo(String)
+    case media(String)
     /// "Einstellungen" and its pages (docs/settings.md).
     case settings
     case settingsPage(SettingsPage)
@@ -86,14 +89,18 @@ struct RootView: View {
                 guard let token = store.activeToken else { return store.listPath }
                 // Opened from a mention: the chat it came from lies below (docs/mentions.md).
                 let below: [Route] = store.chatBack.map { [.chat($0)] } ?? []
-                return below + (store.groupInfoOpen ? [.chat(token), .groupInfo(token)] : [.chat(token)])
+                return below + [.chat(token)] + (store.groupInfoOpen ? [.groupInfo(token)] : []) + (store.mediaOpen ? [.media(token)] : [])
             },
             set: { new in
                 var token: String?
-                var info = false
+                var info = false, media = false
                 for route in new {
                     if case .chat(let t) = route { token = t }
-                    if case .groupInfo = route { info = true } else { info = false }
+                    switch route {
+                    case .groupInfo: info = true
+                    case .media: media = true
+                    default: (info, media) = (false, false)
+                    }
                 }
                 guard let token else {
                     store.closeRoom()
@@ -102,7 +109,7 @@ struct RootView: View {
                 }
                 // Back from a chat opened from a mention: the chat below opens again.
                 if token != store.activeToken { store.openRoom(token) }
-                store.showGroupInfo(info)
+                store.showGroupInfo(info, media: media)
             }
         )
     }
@@ -113,13 +120,21 @@ struct RootView: View {
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .chat(let token): ChatView(store: store, token: token)
-                    case .groupInfo(let token): GroupInfoView(store: store, token: token)
+                    case .groupInfo(let token):
+                        if store.room(token).map(GroupInfoView.applies) ?? true {
+                            GroupInfoView(store: store, token: token)
+                        } else {
+                            ChatInfoView(store: store, token: token)
+                        }
+                    case .media(let token): MediaOverview(store: store, token: token)
                     case .settings: SettingsView(store: store)
                     case .settingsPage(let page): page.view(store: store)
                     }
                 }
         }
         .safeAreaInset(edge: .top, spacing: 0) { CallBar() }
+        // Received files, from the chat and from the media overview.
+        .quickLookPreview(Binding(get: { FileOpener.shared.preview }, set: { FileOpener.shared.preview = $0 }))
     }
 }
 

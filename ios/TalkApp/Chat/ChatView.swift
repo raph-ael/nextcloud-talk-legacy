@@ -1,5 +1,4 @@
 import PhotosUI
-import QuickLook
 import SwiftUI
 
 /// One conversation (port of Android `ChatScreen.kt`): message list, input row, attachment
@@ -435,12 +434,12 @@ struct ChatView: View {
                     }
                 }
             }
-            if let room, GroupInfoView.applies(room) {
-                // Groups: the header opens the group settings (docs/groups.md).
+            if let room {
+                // Group settings (docs/groups.md), in other chats "Chat-Info" (docs/media.md).
                 Button { store.showGroupInfo(true) } label: { title.foregroundStyle(Talk.onSurface) }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Gruppeneinstellungen")
+                    .accessibilityLabel(GroupInfoView.title(room))
                     .accessibilityValue(room.name)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("chat-title")
@@ -637,14 +636,15 @@ struct ChatView: View {
     }
 
     static func deleteQuestion(_ m: MessageView) -> String {
-        if m.call != nil {
+        deleteQuestion(call: m.call != nil, own: m.isOwn, author: m.author, file: m.attachment != nil)
+    }
+
+    static func deleteQuestion(call: Bool, own: Bool, author: String, file: Bool) -> String {
+        if call {
             return "Was du von diesem Anruf in den Chat gestellt hast, wird für alle gelöscht. Die Dateien bleiben in deiner Nextcloud."
         }
-        var text = m.isOwn
-            ? "Sie wird für alle im Chat gelöscht."
-            : "Die Nachricht von \(m.author) wird für alle im Chat gelöscht."
-        if m.attachment != nil { text += " Die Datei selbst bleibt erhalten." }
-        return text
+        let text = own ? "Sie wird für alle im Chat gelöscht." : "Die Nachricht von \(author) wird für alle im Chat gelöscht."
+        return file ? text + " Die Datei selbst bleibt erhalten." : text
     }
 }
 
@@ -707,8 +707,8 @@ private struct JumpToBottomButton: View {
     }
 }
 
-/// docs/attachments.md: the file picker, the "Datei senden" screen, the place sheet, the
-/// "Kontakt senden" sheet and the QuickLook preview of received files and contacts.
+/// docs/attachments.md: the file picker, the "Datei senden" screen, the place sheet and the
+/// "Kontakt senden" sheet.
 private struct AttachmentSheets: ViewModifier {
     let store: SessionStore
     let token: String
@@ -776,6 +776,5 @@ private struct AttachmentSheets: ViewModifier {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             }
-            .quickLookPreview(Binding(get: { FileOpener.shared.preview }, set: { FileOpener.shared.preview = $0 }))
     }
 }

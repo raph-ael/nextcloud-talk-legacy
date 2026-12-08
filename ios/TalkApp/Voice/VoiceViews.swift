@@ -31,11 +31,11 @@ struct VoicePalette {
     let unplayed: Color
     let chip: Color
 
-    static func make(own: Bool, text: Color, active: Bool, dark: Bool) -> VoicePalette {
+    static func make(own: Bool, text: Color, active: Bool, dark: Bool, page: Bool = false) -> VoicePalette {
         own
             ? VoicePalette(circle: .white.opacity(0.16), icon: .white, played: .white,
                            unplayed: .white.opacity(active ? 0.4 : 0.2), chip: .white.opacity(0.2))
-            : VoicePalette(circle: dark ? .white.opacity(0.12) : .white, icon: text, played: text,
+            : VoicePalette(circle: dark ? .white.opacity(0.12) : page ? Talk.bubbleOther : .white, icon: text, played: text,
                            unplayed: text.opacity(dark ? 0.3 : 0.22), chip: text.opacity(0.08))
     }
 }
@@ -240,6 +240,8 @@ struct AudioPlayerView: View {
     let textColor: Color
     let metaColor: Color
     var own = false
+    /// On a page instead of a bubble: a white button would not show there.
+    var page = false
     let label: String
     /// Not sent yet: the file is on this device.
     var pending = false
@@ -260,7 +262,7 @@ struct AudioPlayerView: View {
         let active = current && (player.playing || position > 0)
         let progress = duration > 0 ? min(1, max(0, Double(position) / Double(duration))) : 0
         let auto = pending || size <= VoiceManager.autoFetchBytes || current
-        let p = VoicePalette.make(own: own, text: textColor, active: active, dark: scheme == .dark)
+        let p = VoicePalette.make(own: own, text: textColor, active: active, dark: scheme == .dark, page: page)
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {

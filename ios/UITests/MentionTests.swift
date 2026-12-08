@@ -285,7 +285,7 @@ final class MentionTests: XCTestCase {
         XCTAssertFalse(list.links["@Alle"].exists, "@Alle is tappable")
         paul.tap()
         let title = any["chat-title"].firstMatch
-        waitFor(title, "label CONTAINS 'Paul Lange'", "1:1 chat with Paul did not open")
+        waitFor(title, "value CONTAINS 'Paul Lange'", "1:1 chat with Paul did not open")
         back()
         waitFor(title, "label CONTAINS 'Sommerfest' OR value CONTAINS 'Sommerfest'", "back did not lead into the group")
 

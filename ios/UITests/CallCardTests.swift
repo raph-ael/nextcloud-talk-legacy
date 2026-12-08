@@ -180,7 +180,7 @@ final class CallCardTests: XCTestCase {
         shot("gruppe-alle-aufnahmen")
         any("recordings-more").tap()
         app.buttons["recording-keep"].firstMatch.tap()
-        appears(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Die Aufnahme bleibt'")).firstMatch, "no toast", timeout: 8)
+        appears(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Du findest die Aufnahme'")).firstMatch, "no toast", timeout: 8)
         shot("aufnahme-behalten")
         gone(any("recordings-more"), "still two")
         back()
@@ -189,10 +189,10 @@ final class CallCardTests: XCTestCase {
 
     /// With the keyboard up, the cards leave room for the chat.
     func testKeyboardLeavesRoom() {
-        post("call", "token=paul")
-        post("call", "token=paul&seconds=600")
+        post("call", "token=hilde")
+        post("call", "token=hilde&seconds=600")
         app.launch()
-        open("Paul Lange")
+        open("Hilde Lange")
         appears(any("recordings-more"), "no second one")
         // All of them first: with the keyboard up the link may be scrolled away.
         any("recordings-more").tap()

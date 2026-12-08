@@ -208,7 +208,7 @@ final class GroupTests: XCTestCase {
         contact.tap()
         let title = el("chat-title")
         XCTAssertTrue(title.waitForExistence(timeout: 20), "1:1 not opened")
-        XCTAssertEqual(title.label, bot)
+        XCTAssertEqual(title.value as? String, bot)
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         let name = "Test iOS leer \(Int(Date().timeIntervalSince1970))"

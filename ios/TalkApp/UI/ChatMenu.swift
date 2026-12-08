@@ -27,8 +27,8 @@ struct ChatMenu: View {
             removeFromFolder
         }
         notifications
-        if GroupInfoView.applies(room) {
-            Button("Gruppeneinstellungen", systemImage: "gearshape") { store.openGroupSettings(token) }
+        Button(GroupInfoView.title(room), systemImage: GroupInfoView.applies(room) ? "gearshape" : "info.circle") {
+            store.openGroupSettings(token)
         }
     }
 

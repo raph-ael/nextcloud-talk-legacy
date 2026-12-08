@@ -46,7 +46,7 @@ struct ChatState: Equatable {
     var seenMentions: Set<Int64> = []
 
     /// New messages from others that came while the list is a window ("Zum Ende springen").
-    var heldUnread: Int { held.filter { !$0.isOwn && $0.kind != .system }.count }
+    var heldUnread: Int { held.filter { !$0.isOwn && $0.kind != .system && !$0.returned }.count }
 }
 
 /// What the input field of a chat holds while it is not sent: the text and the mentions
@@ -69,7 +69,7 @@ struct ChatFocus: Equatable {
 /// message arriving twice cannot make them wrong.
 struct UnreadLine: Equatable {
     let token: String
-    /// Messages after this id count unless they are ours or system messages.
+    /// Messages after this id count unless they are ours, system messages or `returned`.
     var from: Int64
     /// `unreadMessages` of the room at the snapshot (0 for a line made while open).
     var base: Int
@@ -78,7 +78,7 @@ struct UnreadLine: Equatable {
     var settled = false
 
     func counts(_ m: UiMessage) -> Bool {
-        m.status == nil && m.msg.id > from && !m.msg.isOwn && m.msg.kind != .system
+        m.status == nil && m.msg.id > from && !m.msg.isOwn && m.msg.kind != .system && !m.msg.returned
     }
 
     /// The message the line goes above and the number on it; nil while none counts.
@@ -169,7 +169,11 @@ final class SessionStore {
     /// (opening at the unread line must not read what is below it).
     @ObservationIgnored private var chatAtBottom = true
     /// The group settings of the active chat are pushed on top of it (docs/groups.md).
-    private(set) var groupInfoOpen = false
+    private(set) var groupInfoOpen = false {
+        didSet { if !groupInfoOpen { mediaOpen = false } }
+    }
+    /// The media overview above it (docs/media.md).
+    private(set) var mediaOpen = false
     /// The open chat came from a tapped mention in this chat: back leads there
     /// (docs/mentions.md "Antippen").
     private(set) var chatBack: String?
@@ -1086,7 +1090,7 @@ final class SessionStore {
 
     /// "Nur für mich behalten" / "OK".
     func dismissRecording(_ n: RecordingNotice) {
-        let kept = "Die Aufnahme bleibt in deinen Nextcloud-Dateien, im Talk-Ordner unter „Recording“."
+        let kept = "Du findest die Aufnahme in der Chat-Info bei den Medien unter „Aufnahmen“."
         recordingAction(n, done: n.canShare ? kept : nil) { try await $0.dismissRecording(id: n.id) }
     }
 
@@ -1401,7 +1405,7 @@ final class SessionStore {
     /// them; a line from the opening counts them by itself once they show.
     private func countUnreadInWindow(_ token: String, _ messages: [MessageView]) {
         guard unreadLine?.token != token,
-              let first = messages.filter({ !$0.isOwn && $0.kind != .system }).map(\.id).min() else { return }
+              let first = messages.filter({ !$0.isOwn && $0.kind != .system && !$0.returned }).map(\.id).min() else { return }
         unreadLine = UnreadLine(token: token, from: first - 1, base: 0, settled: true)
     }
 
@@ -1476,7 +1480,7 @@ final class SessionStore {
     /// they are read, and a snapshot that showed nothing is dropped.
     private func countUnread(_ token: String, _ messages: [MessageView]) {
         guard let chat = chats[token], let newest = chat.messages.last(where: { $0.status == nil })?.msg.id,
-              messages.contains(where: { $0.id > newest && !$0.isOwn && $0.kind != .system }) else { return }
+              messages.contains(where: { $0.id > newest && !$0.isOwn && $0.kind != .system && !$0.returned }) else { return }
         if let line = unreadLine, line.token == token {
             // A shown line counts them; while opening (server page not in) nothing changes.
             guard line.settled, !chat.messages.contains(where: line.counts) else { return }
@@ -1491,8 +1495,9 @@ final class SessionStore {
         }
     }
 
-    func showGroupInfo(_ open: Bool) {
+    func showGroupInfo(_ open: Bool, media: Bool = false) {
         groupInfoOpen = open && activeToken != nil
+        mediaOpen = groupInfoOpen && media
     }
 
     func loadOlder(_ token: String) {
@@ -1861,10 +1866,24 @@ final class SessionStore {
         Task { if let error = await f(s) { Toast.show(error) } }
     }
 
-    /// "Gruppeneinstellungen" from the chat menu: pushed on the list, the chat stays closed.
+    /// "Gruppeneinstellungen" or "Chat-Info" from the chat menu: pushed on the list, the chat stays closed.
     func openGroupSettings(_ token: String) {
         closeRoom()
         listPath = [.groupInfo(token)]
+    }
+
+    // MARK: - Media overview (docs/media.md)
+
+    /// "Alle anzeigen" on the info page, which lies over the chat or over the list.
+    func openMedia(_ token: String) {
+        if activeToken == token { showGroupInfo(true, media: true) } else { listPath.append(.media(token)) }
+    }
+
+    /// "Im Chat anzeigen".
+    func showInChat(_ token: String, _ messageId: Int64) {
+        guard activeToken == token else { return openRoom(token, at: messageId) }
+        groupInfoOpen = false
+        jump(token, to: messageId)
     }
 
     // MARK: - Groups (docs/groups.md)

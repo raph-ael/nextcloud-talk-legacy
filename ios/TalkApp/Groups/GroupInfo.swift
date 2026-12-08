@@ -11,6 +11,9 @@ struct GroupInfoView: View {
     /// Settings exist for invite-only groups and groups with a link (types 2 and 3).
     static func applies(_ r: RoomView) -> Bool { r.roomType == 2 || r.roomType == 3 }
 
+    /// What the header of a chat and the chat menu call the page.
+    static func title(_ r: RoomView) -> String { applies(r) ? "Gruppeneinstellungen" : "Chat-Info" }
+
     @State private var members: [MemberView]?
     @State private var failed = false
     @State private var retry = 0
@@ -65,7 +68,9 @@ struct GroupInfoView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
 
-            Section { notifications(room) }
+            Section { NotificationsRow(store: store, room: room) }
+
+            MediaStrip(store: store, token: token)
 
             Section {
                 membersRows(room)
@@ -117,47 +122,6 @@ struct GroupInfoView: View {
                 MemberSheet(store: store, token: token, member: m, canManage: room.isModerator && !m.isOwner)
             }
         }
-    }
-
-    // MARK: Notifications
-
-    private static let levels: [(level: UInt8, label: String)] = [
-        (1, "Alle Nachrichten"), (2, "Nur Erwähnungen"), (3, "Aus"),
-    ]
-
-    private func notifications(_ room: RoomView) -> some View {
-        let current = room.notificationLevel
-        let label = Self.levels.first { $0.level == current }?.label ?? "Alle Nachrichten"
-        return Menu {
-            Picker("Benachrichtigungen", selection: Binding(
-                get: { current },
-                set: { level in Task { await store.groupChange { await $0.setNotificationLevel(token: token, level: level) } } }
-            )) {
-                ForEach(Self.levels, id: \.level) { Text($0.label).tag($0.level) }
-            }
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "bell")
-                    .font(.system(size: 17))
-                    .foregroundStyle(Talk.muted)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Benachrichtigungen").foregroundStyle(Talk.onSurface).lineLimit(1)
-                    Text(label).font(.system(size: 13)).foregroundStyle(Talk.muted).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)).foregroundStyle(Talk.muted)
-            }
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Benachrichtigungen")
-        .accessibilityValue(label)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("notifications")
-        .listRowBackground(Talk.groupedRow)
     }
 
     // MARK: Members
@@ -303,6 +267,52 @@ struct GroupInfoView: View {
             _ = await store.leaveGroup(token, delete: delete)
             busy = false
         }
+    }
+}
+
+/// "Benachrichtigungen" with its choices; "Nur Erwähnungen" only in groups.
+struct NotificationsRow: View {
+    let store: SessionStore
+    let room: RoomView
+
+    private static let levels: [(level: UInt8, label: String)] = [
+        (1, "Alle Nachrichten"), (2, "Nur Erwähnungen"), (3, "Aus"),
+    ]
+
+    var body: some View {
+        let token = room.token
+        let current = room.notificationLevel
+        let label = Self.levels.first { $0.level == current }?.label ?? "Alle Nachrichten"
+        return Menu {
+            Picker("Benachrichtigungen", selection: Binding(
+                get: { current },
+                set: { level in Task { await store.groupChange { await $0.setNotificationLevel(token: token, level: level) } } }
+            )) {
+                ForEach(Self.levels.filter { $0.level != 2 || GroupInfoView.applies(room) }, id: \.level) { Text($0.label).tag($0.level) }
+            }
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "bell")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Talk.muted)
+                    .frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Benachrichtigungen").foregroundStyle(Talk.onSurface).lineLimit(1)
+                    Text(label).font(.system(size: 13)).foregroundStyle(Talk.muted).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)).foregroundStyle(Talk.muted)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Benachrichtigungen")
+        .accessibilityValue(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("notifications")
+        .listRowBackground(Talk.groupedRow)
     }
 }
 

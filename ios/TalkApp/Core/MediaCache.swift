@@ -19,6 +19,12 @@ final class MediaCache {
         c.totalCostLimit = 48 * 1024 * 1024
         return c
     }()
+    /// Squares of the media overview by file id.
+    private let tiles: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 48 * 1024 * 1024
+        return c
+    }()
     /// Width / height of previews seen in this process, so bubbles keep their size.
     private var aspects: [String: CGFloat] = [:]
     /// Decoded local images of pending sends, by reference id, until the server echo arrives.
@@ -39,6 +45,7 @@ final class MediaCache {
 
     func clear() {
         avatars.removeAllObjects()
+        tiles.removeAllObjects()
         previews.removeAllObjects()
         aspects.removeAll()
         localPreviews.removeAll()
@@ -83,6 +90,19 @@ final class MediaCache {
         guard let image = await Task.detached(operation: { ImageDecode.downsample(data, maxEdge: edge) }).value
         else { return nil }
         store(image, for: fileId)
+        return image
+    }
+
+    func cachedTile(_ fileId: String) -> UIImage? { tiles.object(forKey: fileId as NSString) }
+
+    /// The chat's preview (the same file in the core's cache), decoded small.
+    func tile(_ fileId: String) async -> UIImage? {
+        if let hit = cachedTile(fileId) { return hit }
+        guard let s = session,
+              let data = try? await s.filePreview(fileId: fileId, width: Self.previewPx, height: Self.previewPx),
+              let image = await Task.detached(operation: { ImageDecode.downsample(data, maxEdge: 540) }).value
+        else { return nil }
+        tiles.setObject(image, forKey: fileId as NSString, cost: Int(image.size.width * image.size.height * 4))
         return image
     }
 

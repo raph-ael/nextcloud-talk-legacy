@@ -270,6 +270,33 @@ final class FileOpener {
     func isLoading(_ a: FileAttachment) -> Bool { loading.contains(key(a)) }
 
     func open(_ a: FileAttachment) {
+        load(a) { url in
+            // docs/attachments.md "Kontaktkachel": a card goes to the system's contact view,
+            // which offers to save it; the preview is the way out when it cannot be read.
+            if !a.contactName.isEmpty, ContactCardViewer.open(url) { return }
+            guard QLPreviewController.canPreview(url as NSURL) else {
+                Toast.show(a.contactName.isEmpty ? "Keine App zum Öffnen von \(a.name)" : "Keine Kontakte-App gefunden")
+                return
+            }
+            self.preview = url
+        }
+    }
+
+    /// "Teilen": the system's sheet, which also saves to Files and Photos.
+    func share(_ a: FileAttachment) {
+        load(a) { url in
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
+                  var top = scene.keyWindow?.rootViewController else { return }
+            while let next = top.presentedViewController { top = next }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = top.view
+            sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+            top.present(sheet, animated: true)
+        }
+    }
+
+    private func load(_ a: FileAttachment, then use: @escaping (URL) -> Void) {
         let k = key(a)
         guard !loading.contains(k), let s = SessionStore.shared.session else { return }
         loading.insert(k)
@@ -288,14 +315,7 @@ final class FileOpener {
                 Toast.show("Datei konnte nicht geladen werden")
                 return
             }
-            // docs/attachments.md "Kontaktkachel": a card goes to the system's contact view,
-            // which offers to save it; the preview is the way out when it cannot be read.
-            if !a.contactName.isEmpty, ContactCardViewer.open(url) { return }
-            guard QLPreviewController.canPreview(url as NSURL) else {
-                Toast.show(a.contactName.isEmpty ? "Keine App zum Öffnen von \(name)" : "Keine Kontakte-App gefunden")
-                return
-            }
-            preview = url
+            use(url)
         }
     }
 
