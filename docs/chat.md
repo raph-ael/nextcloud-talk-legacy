@@ -90,7 +90,7 @@ Sie ist reine Deko: nicht anklickbar und für Screenreader verborgen.
 - Ist `unreadFrom <= 0`, gibt es keine Linie.
 
 **Zahl und Platz werden aus den geladenen Nachrichten abgeleitet**, nicht hochgezählt:
-- „Zählt“ heißt: `id > unreadFrom`, nicht von einem selbst, keine Systemnachricht.
+- „Zählt“ heißt: `id > unreadFrom`, nicht von einem selbst, keine Systemnachricht, nicht `returned`. `returned` sind Texte eines Transkripts oder Teile eines Anrufs, die wieder allein dastehen, weil die Sprachnachricht oder Karte gelöscht wurde. Sie lösen auch keine neue Linie aus und zählen nicht am Pfeil nach unten.
 - **Platz:** über der ersten geladenen Nachricht, die zählt. Gibt es (noch) keine, gibt es (noch) keine Linie.
 - **Zahl:** die Anzahl der geladenen Nachrichten, die zählen. Solange das Ende des Chats noch nicht geladen ist (erste Seite unterwegs, Fenster in der Vergangenheit): `max(unreadBase, diese Anzahl)`. `unreadBase` kann Transkripte mitzählen, die inzwischen bei ihrer Sprachnachricht stehen.
 

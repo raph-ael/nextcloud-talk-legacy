@@ -1103,6 +1103,7 @@ impl Engine {
                 mentions_me: false,
                 transcript: None,
                 transcribable: false,
+                returned: false,
                 call: None,
             },
             state,

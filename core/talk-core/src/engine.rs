@@ -300,6 +300,9 @@ pub struct MessageView {
     pub transcript: Option<TranscriptView>,
     /// A voice message without a text that the server could transcribe (`transcribe`).
     pub transcribable: bool,
+    /// Was part of a voice message or a call that is gone, and stands for itself again:
+    /// it is not new and never counts as unread.
+    pub returned: bool,
     /// For `kind` `call`: what was recorded in a call (docs/calls.md „Anruf im Chat“).
     pub call: Option<CallCard>,
 }
@@ -420,6 +423,8 @@ pub struct Engine {
     pub(crate) transcripts: Transcripts,
     pub(crate) cards: Cards,
     pub(crate) media_calls: crate::media::MediaCalls,
+    /// Messages that were part of another one which is gone, by conversation.
+    pub(crate) returned: Mutex<HashMap<String, std::collections::HashSet<i64>>>,
     /// The server's speech recognition is there for this user.
     pub(crate) can_transcribe: AtomicBool,
     /// Last message and unread count for which a chat was asked for transcripts.
@@ -504,6 +509,7 @@ impl Engine {
             ),
             cards: Cards::default(),
             media_calls: Default::default(),
+            returned: Default::default(),
             can_transcribe: AtomicBool::new(can_transcribe),
             transcripts_asked: Mutex::default(),
             cache,
@@ -1769,6 +1775,7 @@ impl Engine {
         self.transcripts.clear();
         self.cards.clear();
         self.media_calls.clear();
+        self.returned.lock().unwrap().clear();
         self.search.clear();
         self.client.revoke_app_password().await
     }
@@ -2022,6 +2029,7 @@ impl Engine {
             transcribable: voice
                 && self.can_transcribe.load(Ordering::Relaxed)
                 && transcript.as_ref().is_none_or(|t| t.text.is_empty()),
+            returned: self.returned.lock().unwrap().get(&m.token).is_some_and(|ids| ids.contains(&m.id)),
             transcript,
             call,
         }

@@ -332,6 +332,16 @@ impl Engine {
             return;
         }
 
+        {
+            let mut returned = self.returned.lock().unwrap();
+            let ids = returned.entry(token.to_string()).or_default();
+            let deleted = |id: i64| all.iter().any(|m| m.id == id && m.is_deleted());
+            ids.extend(noted.gone.iter().chain(&changed.back).filter(|id| !deleted(**id)));
+            for id in noted.put.iter().map(|e| e.id).chain(changed.hidden.iter().copied()) {
+                ids.remove(&id);
+            }
+        }
+
         let last_shown = self.state_room(token).and_then(|r| Some((r.last_message?.id, r.last_read_message)));
         if last_shown.is_some_and(|(last, _)| noted.voices.contains(&last)) {
             self.emit_rooms();
@@ -419,8 +429,10 @@ impl Engine {
             return room;
         }
         let read = room.last_read_message;
-        let hidden: HashSet<i64> =
+        let mut hidden: HashSet<i64> =
             self.transcripts.after(&room.token, read).into_iter().chain(self.cards.after(&room.token, read)).collect();
+        // Shown, but nothing new either.
+        hidden.extend(self.returned.lock().unwrap().get(&room.token).into_iter().flatten().filter(|id| **id > read));
         let last_unread = room
             .last_message
             .as_ref()

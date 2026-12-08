@@ -30,7 +30,7 @@ Die `referenceId` geht vor, sie hängt nicht am Wortlaut. Emoji und Überschrift
 | Chatliste | „🎤 Sprachnachricht · ‹Text›“ mit dem Namen dessen, der sie gesprochen hat |
 | Ungelesen | Transkripte zählen nicht. Wer die Sprachnachricht gelesen hat, hat auch das Transkript gelesen. |
 | Suche, Zitate | Ein Treffer im Transkript oder eine Antwort darauf führt zur Sprachnachricht. |
-| Löschen | Moderatoren einer Gruppe löschen das Transkript mit. Sonst erlaubt Talk es nicht, auch nicht im 1:1. Dann steht es wieder als eigene Nachricht da. |
+| Löschen | Moderatoren einer Gruppe löschen das Transkript mit. Sonst erlaubt Talk es nicht, auch nicht im 1:1. Dann steht es wieder als eigene Nachricht da (`returned`) und zählt nicht als ungelesen. |
 
 ## Kern-Vertrag
 - `MessageView.transcript`: `{ text, summary, failure }` oder nichts. Kommt es später, meldet der Kern die Sprachnachricht mit `MessagesUpdated`.

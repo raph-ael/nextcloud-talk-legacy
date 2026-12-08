@@ -2162,7 +2162,8 @@ async fn a_transcript_belongs_to_its_voice_message() {
     engine.delete_message("lena", own).await.unwrap();
     let page = engine.open_chat("lena").await.unwrap();
     assert!(page.messages.iter().any(|m| m.id == own && m.kind == "deleted"));
-    assert!(page.messages.iter().any(|m| m.id == own + 1 && m.text.contains("Bin gleich da")));
+    assert!(page.messages.iter().any(|m| m.id == own + 1 && m.text.contains("Bin gleich da") && m.returned));
+    assert!(added().iter().filter(|m| m.actor_type == "bots").all(|m| m.returned), "it comes back, but is nothing new");
     engine.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }

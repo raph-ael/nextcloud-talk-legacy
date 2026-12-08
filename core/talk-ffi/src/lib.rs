@@ -770,6 +770,9 @@ pub struct MessageView {
     pub transcript: Option<TranscriptView>,
     /// A voice message without a text that the server could transcribe (`transcribe`).
     pub transcribable: bool,
+    /// Was part of a voice message or a call that is gone, and stands for itself again:
+    /// it is not new and never counts as unread.
+    pub returned: bool,
     /// For kind `Call`.
     pub call: Option<call::CallCard>,
 }
@@ -894,6 +897,7 @@ impl From<core::MessageView> for MessageView {
             mentions_me: m.mentions_me,
             transcript: m.transcript.map(|t| TranscriptView { text: t.text, summary: t.summary, failure: t.failure }),
             transcribable: m.transcribable,
+            returned: m.returned,
             call: m.call.map(Into::into),
         }
     }

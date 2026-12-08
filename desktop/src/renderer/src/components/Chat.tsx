@@ -252,7 +252,7 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
   const scopedQuery = useStore((s) => (s.scope?.token === room.token ? s.query : ''))
   const marks = useMemo(() => searchWords(scopedQuery), [scopedQuery])
   // New messages a window keeps for its end: the button counts them.
-  const heldCount = useMemo(() => (chat?.held ?? []).filter((m) => !m.isOwn && m.kind !== 'system').length, [chat?.held])
+  const heldCount = useMemo(() => (chat?.held ?? []).filter((m) => !m.isOwn && m.kind !== 'system' && !m.returned).length, [chat?.held])
   const unreadLine = useStore((s) => (s.unreadLine?.token === room.token ? s.unreadLine : null))
   // A notification click on this chat while it was open: it is placed once more.
   const reopened = useStore((s) => s.reopened)

@@ -90,7 +90,7 @@ export interface UnreadLine {
 
 /** Whether `m` counts for the unread line starting after `from`. */
 export function countsAsUnread(m: UiMessage, from: number): boolean {
-  return !m.status && m.id > from && !m.isOwn && m.kind !== 'system'
+  return !m.status && m.id > from && !m.isOwn && m.kind !== 'system' && !m.returned
 }
 
 export interface State {
@@ -1258,7 +1258,7 @@ function countUnread(token: string, incoming: MessageView[]): void {
   if (chat.hasNewer) {
     // In a window everything new is out of sight. A line that still counts stays; else a
     // new one starts at the first foreign message (it shows once the end is loaded).
-    const first = incoming.find((m) => !m.isOwn && m.kind !== 'system')
+    const first = incoming.find((m) => !m.isOwn && m.kind !== 'system' && !m.returned)
     if (!first) return
     if (line && (line.base > 0 || [...chat.messages, ...chat.held].some((m) => countsAsUnread(m, line.from)))) return
     set({ unreadLine: { token, from: first.id - 1, base: 0 } })

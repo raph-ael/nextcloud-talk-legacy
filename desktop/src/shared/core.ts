@@ -193,6 +193,8 @@ export interface MessageView {
   transcript?: TranscriptView | null
   /** A voice message without a text that the server could transcribe (`transcribe`). */
   transcribable?: boolean
+  /** Was part of a voice message or a call that is gone: not new, never counts as unread. */
+  returned?: boolean
   /** For `kind: 'call'`. */
   call?: CallCard | null
 }
