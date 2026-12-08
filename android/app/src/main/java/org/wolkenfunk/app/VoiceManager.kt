@@ -13,6 +13,7 @@ import org.wolkenfunk.app.media.VoiceCapture
 import org.wolkenfunk.app.media.VoicePlayer
 import uniffi.talk_ffi.AudioInfo
 import uniffi.talk_ffi.CoreException
+import uniffi.talk_ffi.FileAttachment
 import uniffi.talk_ffi.MessageView
 import uniffi.talk_ffi.ReplyPreview
 import uniffi.talk_ffi.TalkSession
@@ -287,6 +288,24 @@ class VoiceManager(
     fun seek(m: UiMessage, fraction: Float) {
         player.seek(messageKey(m), fraction, "Sprachnachricht", m.msg.author.ifEmpty { "Du" }) { localFile(m) }
     }
+
+    // The recording of a call (docs/calls.md „Nach dem Anruf“, „Anruf im Chat“): a file of
+    // the account, fetched once.
+
+    fun fileKey(a: FileAttachment) = "file:${a.id.ifEmpty { a.path }}"
+
+    suspend fun localFile(a: FileAttachment): String? {
+        val s = session() ?: return null
+        return try {
+            s.fetchFile(a.path, a.size)
+        } catch (e: CoreException) {
+            null
+        }
+    }
+
+    fun toggleFile(a: FileAttachment) = player.toggle(fileKey(a), "Aufnahme", "Anruf") { localFile(a) }
+
+    fun seekFile(a: FileAttachment, fraction: Float) = player.seek(fileKey(a), fraction, "Aufnahme", "Anruf") { localFile(a) }
 
     fun toggleDraft(d: VoiceDraft) = player.toggle(draftKey(d), "Entwurf", "Sprachnachricht") { d.path }
 

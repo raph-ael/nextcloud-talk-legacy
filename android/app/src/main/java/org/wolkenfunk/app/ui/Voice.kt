@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.TextStyle
@@ -56,6 +58,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +72,8 @@ import org.wolkenfunk.app.UiMessage
 import org.wolkenfunk.app.VoiceManager
 import org.wolkenfunk.app.media.PlayerUi
 import uniffi.talk_ffi.AudioInfo
+import uniffi.talk_ffi.FileAttachment
+import uniffi.talk_ffi.TranscriptView
 import uniffi.talk_ffi.VoiceDraft
 import kotlin.math.roundToInt
 
@@ -79,6 +84,8 @@ import kotlin.math.roundToInt
  * message time. Own code and icons, only the measurements are Signal's.
  */
 private val VoiceWidth = 212.dp
+/** With a transcript: a bubble of 300 dp (docs/transcripts.md). */
+private val VoiceTextWidth = 276.dp
 private val ButtonCell = 48.dp
 private val BarWidth = 2.dp
 private val BarMinGap = 1.2.dp
@@ -247,8 +254,88 @@ private fun SpeedChip(speed: Float, color: Color, background: Color, onClick: ()
 }
 
 /**
- * A voice message (or any audio file) inside a bubble: button + waveform, then a footer with
- * duration (remaining while playing), speed chip and [meta] (time, ticks) at the end.
+ * Button + waveform, then a footer with duration (remaining while playing), speed chip and
+ * [meta] at the end. [key] names the file for the player, [resolve] fetches it; without [auto]
+ * that happens only once it is played.
+ */
+@Composable
+private fun PlayerRows(
+    voice: VoiceManager,
+    key: String,
+    auto: Boolean,
+    resolve: suspend () -> String?,
+    label: String,
+    textColor: Color,
+    metaColor: Color,
+    own: Boolean,
+    upload: Float?,
+    onToggle: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onLongPress: () -> Unit,
+    meta: (@Composable () -> Unit)?,
+) {
+    val playerState by voice.player.state.collectAsStateWithLifecycle()
+    val player = playerState.takeIf { it.key == key }
+    var info by remember(key) { mutableStateOf<AudioInfo?>(voice.cachedInfo(key)) }
+    val wanted = auto || player != null
+    val fetch by rememberUpdatedState(resolve)
+    LaunchedEffect(key, wanted) {
+        if (info == null && wanted) {
+            val path = fetch() ?: return@LaunchedEffect
+            info = voice.info(key, path)
+        }
+    }
+    val duration = info?.durationMs?.toLong()?.takeIf { it > 0 } ?: player?.durationMs ?: 0L
+    val position = player?.positionMs ?: 0L
+    val active = player != null && (player.playing || position > 0)
+    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val p = voicePalette(own, textColor, active)
+    Column(Modifier.semantics { contentDescription = "$label ${clock(duration)}" }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PlayButton(
+                player,
+                circle = p.circle,
+                tint = p.icon,
+                upload = upload,
+                download = info == null && !wanted,
+                onClick = onToggle,
+            )
+            Waveform(
+                info?.waveform,
+                progress,
+                p.played,
+                p.unplayed,
+                Modifier.weight(1f).padding(start = 11.dp, end = 8.dp),
+                onLongPress = onLongPress,
+                onSeek = onSeek,
+            )
+        }
+        // Compact line height: the theme's body style would make the footer 28 dp tall.
+        ProvideTextStyle(TextStyle(lineHeight = 16.sp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, top = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(clock(if (active) duration - position else duration), color = metaColor, fontSize = 12.sp)
+                if (active) {
+                    Spacer(Modifier.width(16.dp))
+                    SpeedChip(playerState.speed, p.played, p.chip) { voice.player.cycleSpeed() }
+                }
+                player?.error?.let {
+                    Spacer(Modifier.width(8.dp))
+                    Text(it, color = metaColor, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+                meta?.invoke()
+            }
+        }
+    }
+}
+
+/**
+ * A voice message (or any audio file) inside a bubble: the player with [meta] (time, ticks) at
+ * the end of its footer, below it what was said (docs/transcripts.md). With a text the bubble
+ * is as wide as a text bubble gets.
  */
 @Composable
 fun VoiceBubble(
@@ -258,28 +345,15 @@ fun VoiceBubble(
     metaColor: Color,
     own: Boolean,
     modifier: Modifier = Modifier,
+    transcribing: Boolean = false,
     onLongPress: () -> Unit = {},
     meta: (@Composable () -> Unit)? = null,
 ) {
     val a = m.msg.attachment ?: return
     val key = voice.messageKey(m)
-    val playerState by voice.player.state.collectAsStateWithLifecycle()
-    val player = playerState.takeIf { it.key == key }
-    var info by remember(key) { mutableStateOf<AudioInfo?>(voice.cachedInfo(key)) }
-    val auto = m.status != null || a.size <= VoiceManager.AUTO_FETCH_BYTES || player != null
-    LaunchedEffect(key, auto) {
-        if (info == null && auto) {
-            val path = voice.localFile(m) ?: return@LaunchedEffect
-            info = voice.info(key, path)
-        }
-    }
-    val duration = info?.durationMs?.toLong()?.takeIf { it > 0 } ?: player?.durationMs ?: 0L
-    val position = player?.positionMs ?: 0L
-    val active = player != null && (player.playing || position > 0)
-    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val uploading = m.status == SendStatus.SENDING && m.progress in 0f..0.999f
-    val p = voicePalette(own, textColor, active)
-    Column(modifier.width(VoiceWidth).semantics { contentDescription = "Sprachnachricht ${clock(duration)}" }) {
+    val transcript = m.msg.transcript?.takeIf { it.text.isNotEmpty() || it.summary.isNotEmpty() || it.failure.isNotEmpty() }
+    Column(modifier.width(if (transcript != null || transcribing) VoiceTextWidth else VoiceWidth)) {
         if (!a.voiceMessage) {
             Text(
                 a.name,
@@ -290,43 +364,110 @@ fun VoiceBubble(
                 modifier = Modifier.padding(bottom = 4.dp),
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PlayButton(
-                player,
-                circle = p.circle,
-                tint = p.icon,
-                upload = if (uploading) m.progress else null,
-                download = info == null && !auto,
-                onClick = { voice.toggle(m) },
+        PlayerRows(
+            voice,
+            key,
+            auto = m.status != null || a.size <= VoiceManager.AUTO_FETCH_BYTES,
+            resolve = { voice.localFile(m) },
+            label = "Sprachnachricht",
+            textColor = textColor,
+            metaColor = metaColor,
+            own = own,
+            upload = if (uploading) m.progress else null,
+            onToggle = { voice.toggle(m) },
+            onSeek = { voice.seek(m, it) },
+            onLongPress = onLongPress,
+            meta = meta,
+        )
+        when {
+            transcript != null -> Transcript(transcript, key, textColor)
+            transcribing -> TranscriptFrame(textColor) {
+                Text("Wird transkribiert …", color = textColor.copy(alpha = 0.75f), style = TranscriptStyle)
+            }
+        }
+    }
+}
+
+private val TranscriptStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+
+/** Below the player, under a fine line. */
+@Composable
+private fun TranscriptFrame(textColor: Color, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        HorizontalDivider(thickness = 1.dp, color = textColor.copy(alpha = 0.15f))
+        Spacer(Modifier.height(6.dp))
+        content()
+    }
+}
+
+/**
+ * What was said (docs/transcripts.md „Oberfläche“): short texts whole, long ones as their
+ * summary or the first three lines; „Ganzer Text“ shows everything, „Weniger“ folds it again.
+ */
+@Composable
+private fun Transcript(t: TranscriptView, key: String, textColor: Color) {
+    if (t.text.isEmpty() && t.summary.isEmpty()) {
+        TranscriptFrame(textColor) { Text(t.failure, color = textColor.copy(alpha = 0.75f), style = TranscriptStyle) }
+        return
+    }
+    // Saved: the row leaves the list while scrolling and comes back as it was.
+    var open by rememberSaveable(key) { mutableStateOf(false) }
+    var cut by rememberSaveable(key) { mutableStateOf(false) }
+    TranscriptFrame(textColor) {
+        if (t.summary.isNotEmpty()) {
+            val summary = remember(t.summary, textColor) { renderMessage(t.summary, true, textColor) }
+            Text(summary, color = textColor, style = TranscriptStyle)
+        }
+        if (t.text.isNotEmpty() && (open || t.summary.isEmpty())) {
+            Text(
+                t.text,
+                color = textColor,
+                style = TranscriptStyle,
+                maxLines = if (open) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!open) cut = it.hasVisualOverflow },
+                modifier = Modifier.padding(top = if (t.summary.isEmpty()) 0.dp else 6.dp),
             )
-            Waveform(
-                info?.waveform,
-                progress,
-                p.played,
-                p.unplayed,
-                Modifier.weight(1f).padding(start = 11.dp, end = 8.dp),
-                onLongPress = onLongPress,
-            ) { voice.seek(m, it) }
         }
-        // Compact line height: the theme's body style would make the footer 28 dp tall.
-        ProvideTextStyle(TextStyle(lineHeight = 16.sp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, top = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(clock(if (active) duration - position else duration), color = metaColor, fontSize = 12.sp)
-            if (active) {
-                Spacer(Modifier.width(16.dp))
-                SpeedChip(playerState.speed, p.played, p.chip) { voice.player.cycleSpeed() }
-            }
-            player?.error?.let {
-                Spacer(Modifier.width(8.dp))
-                Text(it, color = metaColor, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-            meta?.invoke()
+        if (t.text.isNotEmpty() && (t.summary.isNotEmpty() || cut)) {
+            Text(
+                if (open) "Weniger" else "Ganzer Text",
+                color = textColor.copy(alpha = 0.8f),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(role = Role.Button) { open = !open }
+                    .padding(top = 4.dp, bottom = 4.dp, end = 12.dp),
+            )
         }
-        }
+    }
+}
+
+/**
+ * The recording of a call (docs/calls.md): the player of a voice message for a file of the
+ * account. A large one is only fetched once it is played.
+ */
+@Composable
+fun FilePlayer(voice: VoiceManager, file: FileAttachment, textColor: Color, modifier: Modifier = Modifier, onLongPress: () -> Unit = {}) {
+    Box(modifier.widthIn(max = VoiceTextWidth).fillMaxWidth()) {
+        PlayerRows(
+            voice,
+            voice.fileKey(file),
+            auto = file.size <= VoiceManager.AUTO_FETCH_BYTES,
+            resolve = { voice.localFile(file) },
+            label = "Aufnahme",
+            textColor = textColor,
+            metaColor = textColor.copy(alpha = 0.75f),
+            own = false,
+            upload = null,
+            onToggle = { voice.toggleFile(file) },
+            onSeek = { voice.seekFile(file, it) },
+            onLongPress = onLongPress,
+            meta = null,
+        )
     }
 }
 

@@ -60,6 +60,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.talk_ffi.PushMessage
+import uniffi.talk_ffi.CallTexts
 import uniffi.talk_ffi.RecordingNotice
 import org.wolkenfunk.app.call.RecordingNotifications
 import uniffi.talk_ffi.decryptPushFor
@@ -186,7 +187,8 @@ data class Jump(val token: String, val messageId: Long, val seq: Int, val ready:
 /**
  * Ungelesen-Linie of the open chat (docs/chat.md „Datum und Ungelesen-Linie“), pure UI state
  * taken when opening the chat. Place and number derive from the loaded messages: above the
- * first one that [counts][countsUnread], number `max(base, loaded ones that count)`.
+ * first one that [counts][countsUnread], number the loaded ones that count; [base] only
+ * helps while the end of the chat is not loaded.
  */
 data class UnreadLine(val token: String, val from: Long, val base: Int)
 
@@ -318,11 +320,18 @@ class SessionManager(private val context: Context) {
     }
 
     private val _recordings = MutableStateFlow<List<RecordingNotice>>(emptyList())
-    /** Finished call recordings (transcripts, summaries, failures) of the active account. */
+    /** Recordings of the active account that only the user sees yet (docs/calls.md „Nach dem Anruf“), newest first. */
     val recordings: StateFlow<List<RecordingNotice>> = _recordings
     /** Notices with a share/dismiss request in flight (buttons disabled meanwhile). */
     private val _recordingsBusy = MutableStateFlow<Set<Long>>(emptySet())
     val recordingsBusy: StateFlow<Set<Long>> = _recordingsBusy
+
+    /** Voice messages the server turns into text right now (docs/transcripts.md), as [transcribeKey]. */
+    private val _transcribing = MutableStateFlow<Set<String>>(emptySet())
+    val transcribing: StateFlow<Set<String>> = _transcribing
+
+    /** Texts of calls already fetched, by account, chat and message: a card scrolled away and back asks once. */
+    private val callTextCache = LruCache<String, CallTexts>(8)
 
     /** WebRTC for the core; one per process, handed to every session. */
     private val media = WebRtcMediaEngine(context, MediaReportsImpl(), calls)
@@ -445,7 +454,8 @@ class SessionManager(private val context: Context) {
                 if (rt.id !in runtimes) return@launch
                 refreshIdentity(rt)
                 resolveKey(rt)
-                onRecordings(rt, s.recordingNotices())
+                // What the core knows so far, often nothing yet: no word about the notifications.
+                onRecordings(rt, s.recordingNotices(), reconcile = false)
                 registerPush(rt)
             } catch (e: CoreException.Unauthorized) {
                 expire(rt)
@@ -508,6 +518,7 @@ class SessionManager(private val context: Context) {
         )
         _recordings.value = rt.recordings
         _recordingsBusy.value = emptySet()
+        _transcribing.value = emptySet()
     }
 
     private fun accountViews(): List<AccountView> = runtimes.values.map {
@@ -768,6 +779,7 @@ class SessionManager(private val context: Context) {
             // Read elsewhere: the notifications with these ids go, in this account only.
             is PushMessage.Delete -> {
                 MessageNotifications.removeIds(context, rt.id, message.notificationIds)
+                RecordingNotifications.removeIds(context, rt.id, message.notificationIds)
                 s.handlePush(message, null)
             }
             PushMessage.DeleteAll -> {
@@ -779,6 +791,14 @@ class SessionManager(private val context: Context) {
             // push after the other, and a call may be next. The fetching itself goes on.
             is PushMessage.Chat -> {
                 showPushed(rt, message)
+                val fetch = scope.launch { runCatching { s.handlePush(message, null) } }
+                withTimeoutOrNull(CHAT_FETCH_WAIT_MS) { fetch.join() }
+            }
+            // docs/notifications.md „Nach einer Aufnahme“: one quiet entry per chat; the core
+            // fetches what is ready, the card stands in the chat.
+            is PushMessage.Recording -> {
+                val room = rt.rooms.find { it.token == message.token }
+                RecordingNotifications.showPushed(context, rt.id, label(rt), message.token, room?.name.orEmpty(), message.notificationId)
                 val fetch = scope.launch { runCatching { s.handlePush(message, null) } }
                 withTimeoutOrNull(CHAT_FETCH_WAIT_MS) { fetch.join() }
             }
@@ -976,15 +996,19 @@ class SessionManager(private val context: Context) {
 
     // --- call recording (docs/calls.md "Aufnahme") ----------------------------------------
 
-    /** Main thread. Banners show the active account's notices, notifications come from all. */
-    private fun onRecordings(rt: Runtime, items: List<RecordingNotice>, fresh: Set<Long> = emptySet()) {
+    /**
+     * Main thread. The cards show the active account's notices, notifications come from all.
+     * [reconcile]: the list is the state of the server, so entries of chats where nothing
+     * waits any more go, also those a push brought while the app was not running.
+     */
+    private fun onRecordings(rt: Runtime, items: List<RecordingNotice>, fresh: Set<Long> = emptySet(), reconcile: Boolean = true) {
         if (rt.id !in runtimes) return
-        rt.recordings = items
+        rt.recordings = items.sortedByDescending { it.timestamp }
         if (active === rt) {
-            _recordings.value = items
+            _recordings.value = rt.recordings
             _recordingsBusy.update { busy -> busy.filterTo(mutableSetOf()) { id -> items.any { it.id == id } } }
         }
-        RecordingNotifications.update(context, rt.id, label(rt), items, fresh)
+        if (reconcile) RecordingNotifications.update(context, rt.id, label(rt), items, fresh)
     }
 
     /** Recording in the call: goes to the call's account. */
@@ -997,11 +1021,30 @@ class SessionManager(private val context: Context) {
         (callOwner ?: active)?.session?.consentToRecording()
     }
 
-    /** "In Chat teilen": posts the file into its conversation. */
-    fun shareRecording(id: Long) = noticeAction(id, "Teilen nicht möglich") { it.shareRecording(id) }
+    /** „Für alle in den Chat stellen“: recording, transcript and summary, without a push. */
+    fun shareRecording(id: Long) = noticeAction(id, "Teilen nicht möglich", null) { it.shareRecording(id) }
 
-    /** "Verwerfen" / "OK": removes the notice (the file stays in the user's files). */
-    fun dismissRecording(id: Long) = noticeAction(id, "Verwerfen nicht möglich") { it.dismissRecording(id) }
+    /** „Nur für mich behalten“ / „OK“: removes the notice, the files stay with the user. [done] runs once it is gone. */
+    fun dismissRecording(id: Long, done: (() -> Unit)? = null) = noticeAction(id, "Nicht möglich", done) { it.dismissRecording(id) }
+
+    /** Summary and transcript of a recording nobody else sees yet; an error text on failure. */
+    suspend fun recordingTexts(id: Long): Result<CallTexts> = texts { it.recordingTexts(id) }
+
+    /** Summary and transcript of a call in the chat (docs/calls.md „Anruf im Chat“). */
+    suspend fun callTexts(token: String, messageId: Long): Result<CallTexts> {
+        val key = "${active?.id}|$token|$messageId"
+        callTextCache.get(key)?.let { return Result.success(it) }
+        return texts { it.callTexts(token, messageId) }.onSuccess { callTextCache.put(key, it) }
+    }
+
+    private suspend fun texts(load: suspend (TalkSession) -> CallTexts): Result<CallTexts> {
+        val s = session ?: return Result.failure(Exception("Keine Verbindung zum Server"))
+        return try {
+            Result.success(load(s))
+        } catch (e: CoreException) {
+            Result.failure(Exception(if (e is CoreException.Network) "Keine Verbindung zum Server" else "Der Text konnte nicht geladen werden"))
+        }
+    }
 
     private fun recordingAction(fallback: String, block: suspend (TalkSession) -> Unit) {
         val s = (callOwner ?: active)?.session ?: return
@@ -1014,7 +1057,7 @@ class SessionManager(private val context: Context) {
         }
     }
 
-    private fun noticeAction(id: Long, fallback: String, block: suspend (TalkSession) -> Unit) {
+    private fun noticeAction(id: Long, fallback: String, done: (() -> Unit)?, block: suspend (TalkSession) -> Unit) {
         val rt = active ?: return
         if (id in _recordingsBusy.value) return
         _recordingsBusy.update { it + id }
@@ -1023,6 +1066,7 @@ class SessionManager(private val context: Context) {
                 block(rt.session)
                 // The core sends RecordingsChanged; drop the notice right away anyway.
                 onRecordings(rt, rt.recordings.filter { it.id != id })
+                done?.invoke()
             } catch (e: CoreException) {
                 _recordingsBusy.update { it - id }
                 Toast.makeText(context, coreMessage(e, fallback), Toast.LENGTH_LONG).show()
@@ -2039,6 +2083,42 @@ class SessionManager(private val context: Context) {
         val s = session ?: return
         scope.launch {
             s.deleteMessage(token, messageId)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    /**
+     * Takes back what the user posted of a recorded call (docs/calls.md „Menü der Karte“):
+     * one message after the other, until one fails.
+     */
+    fun deleteMessages(token: String, ids: List<Long>) {
+        val s = session ?: return
+        scope.launch {
+            for (id in ids) {
+                val error = s.deleteMessage(token, id) ?: continue
+                Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+                break
+            }
+        }
+    }
+
+    fun transcribeKey(token: String, messageId: Long) = "$token/$messageId"
+
+    /**
+     * „Transkribieren“ (docs/transcripts.md): the server turns a voice message into text, the
+     * core reports it with the message. Meanwhile its key is in [transcribing]; an error is a toast.
+     */
+    fun transcribe(token: String, messageId: Long) {
+        val s = session ?: return
+        val key = transcribeKey(token, messageId)
+        if (key in _transcribing.value) return
+        _transcribing.update { it + key }
+        scope.launch {
+            val error = try {
+                s.transcribe(token, messageId)
+            } finally {
+                _transcribing.update { it - key }
+            }
+            error?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
         }
     }
 

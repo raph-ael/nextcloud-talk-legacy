@@ -68,6 +68,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -80,6 +83,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,6 +164,11 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
     var savingId by remember(room.token) { mutableStateOf<Long?>(null) }
     var deleting by remember(room.token) { mutableStateOf<MessageView?>(null) }
     var overlay by remember(room.token) { mutableStateOf<Overlay?>(null) }
+    // The page of a recorded call (docs/calls.md „Anruf im Chat“), opened from its card.
+    var callPage by remember(room.token) { mutableStateOf<CallPageTarget?>(null) }
+    val transcribing by sessions.transcribing.collectAsStateWithLifecycle()
+    // Hints too long for a toast, which the system cuts after two lines.
+    val hints = remember { SnackbarHostState() }
     var reactionSheet by remember(room.token) { mutableStateOf<ReactionSheet?>(null) }
     val haptics = LocalHapticFeedback.current
     val react = { msg: MessageView, emoji: String ->
@@ -266,9 +275,13 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
 
     // Ungelesen-Linie (docs/chat.md): taken in openRoom, placed above the first unread message.
     val unreadLine = state.unreadLine?.takeIf { it.token == room.token }
-    val (unreadKey, unreadCount) = remember(messages, unreadLine) {
+    // The number is what is loaded and counts. The room's number from opening may be behind,
+    // or still count transcripts that now stand with their voice message: it only helps while
+    // the end of the chat is not loaded (first page on its way, window into the history).
+    val endLoaded = chat?.synced == true && !window
+    val (unreadKey, unreadCount) = remember(messages, unreadLine, endLoaded) {
         val counting = unreadLine?.let { line -> messages.filter { countsUnread(it, line.from) } }.orEmpty()
-        counting.firstOrNull()?.key to maxOf(unreadLine?.base ?: 0, counting.size)
+        counting.firstOrNull()?.key to if (endLoaded) counting.size else maxOf(unreadLine?.base ?: 0, counting.size)
     }
     val unreadLabel = if (unreadCount == 1) "1 ungelesene Nachricht" else "$unreadCount ungelesene Nachrichten"
     // Opened at a message (hit of the search over all chats): the jump positions the list, not the line.
@@ -445,7 +458,12 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
         },
     ) { padding ->
         Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize().imePadding()) {
-            RecordingBanners(sessions, room.token)
+            RecordingCards(
+                sessions,
+                room.token,
+                onKept = { scope.launch { hints.showSnackbar(RECORDING_KEPT, duration = SnackbarDuration.Long) } },
+                onOpen = { callPage = it },
+            )
             Box(Modifier.weight(1f)) {
                 // Opened at a message: nothing of the window shows before the message stands in its place.
                 val placing = openedAtMessage && opening
@@ -467,7 +485,14 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                     itemsIndexed(
                         reversed,
                         key = { _, m -> m.key },
-                        contentType = { _, m -> if (m.msg.kind == MessageKind.SYSTEM) 0 else if (m.msg.isOwn) 1 else 2 },
+                        contentType = { _, m ->
+                            when {
+                                m.msg.kind == MessageKind.SYSTEM -> 0
+                                m.msg.kind == MessageKind.CALL -> 3
+                                m.msg.isOwn -> 1
+                                else -> 2
+                            }
+                        },
                     ) { i, m ->
                         // reversed: i+1 is older (previous), i-1 is newer (next)
                         MessageRow(
@@ -482,6 +507,9 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                             flash = flash?.takeIf { m.status == null && it.messageId == m.msg.id }?.seq ?: 0,
                             onJump = { sessions.jumpTo(room.token, it) },
                             onMention = openMention,
+                            transcribing = m.msg.transcribable && sessions.transcribeKey(room.token, m.msg.id) in transcribing,
+                            onTranscribe = { sessions.transcribe(room.token, it.id) },
+                            onOpenCall = { callPage = it },
                             canReact = room.canReact,
                             canChat = room.canChat,
                             canDeleteOthers = room.canDeleteOthers,
@@ -539,6 +567,7 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                     onLeaveWindow = { sessions.leaveWindow(room.token) },
                     Modifier.align(Alignment.BottomEnd),
                 )
+                SnackbarHost(hints, Modifier.align(Alignment.BottomCenter))
             }
             if (searchText != null) {
                 val hits = found?.hits.orEmpty()
@@ -695,15 +724,30 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
         )
     }
     deleting?.let { d ->
-        val text = buildString {
-            append(if (d.isOwn) "Sie wird für alle im Chat gelöscht." else "Die Nachricht von ${d.author} wird für alle im Chat gelöscht.")
-            if (d.attachment != null) append(" Die Datei selbst bleibt erhalten.")
-        }
-        ConfirmDialog("Nachricht löschen?", text, "Löschen", onDismiss = { deleting = null }) {
-            deleting = null
-            sessions.deleteMessage(room.token, d.id)
+        val call = d.call
+        if (call != null) {
+            // A recorded call: what the user posted of it (docs/calls.md „Menü der Karte“).
+            ConfirmDialog(
+                "Aus dem Chat löschen?",
+                "Was du von diesem Anruf in den Chat gestellt hast, wird für alle gelöscht. Die Dateien bleiben in deiner Nextcloud.",
+                "Löschen",
+                onDismiss = { deleting = null },
+            ) {
+                deleting = null
+                sessions.deleteMessages(room.token, call.ownIds)
+            }
+        } else {
+            val text = buildString {
+                append(if (d.isOwn) "Sie wird für alle im Chat gelöscht." else "Die Nachricht von ${d.author} wird für alle im Chat gelöscht.")
+                if (d.attachment != null) append(" Die Datei selbst bleibt erhalten.")
+            }
+            ConfirmDialog("Nachricht löschen?", text, "Löschen", onDismiss = { deleting = null }) {
+                deleting = null
+                sessions.deleteMessage(room.token, d.id)
+            }
         }
     }
+    callPage?.let { target -> CallPage(sessions, target) { callPage = null } }
     when (val r = reactionSheet) {
         null -> Unit
         is ReactionSheet.Picker -> ReactionPickerSheet(
@@ -986,6 +1030,8 @@ internal fun DarkSystemBars(active: Boolean) {
 private fun continues(a: UiMessage?, b: UiMessage?): Boolean {
     if (a == null || b == null) return false
     if (a.msg.kind == MessageKind.SYSTEM || b.msg.kind == MessageKind.SYSTEM) return false
+    // A recorded call stands for itself.
+    if (a.msg.kind == MessageKind.CALL || b.msg.kind == MessageKind.CALL) return false
     return a.msg.actorId == b.msg.actorId && a.msg.isOwn == b.msg.isOwn &&
         abs(b.msg.timestamp - a.msg.timestamp) <= GROUP_WINDOW_S && sameDay(a.msg.timestamp, b.msg.timestamp)
 }
@@ -1007,6 +1053,11 @@ private fun MessageRow(
     onJump: (Long) -> Unit,
     /** A mention of a person was tapped (docs/mentions.md „Antippen“). */
     onMention: (MentionView) -> Unit,
+    /** The server turns this voice message into text right now (docs/transcripts.md). */
+    transcribing: Boolean,
+    onTranscribe: (MessageView) -> Unit,
+    /** The page of a recorded call. */
+    onOpenCall: (CallPageTarget) -> Unit,
     canReact: Boolean,
     canChat: Boolean,
     canDeleteOthers: Boolean,
@@ -1094,6 +1145,19 @@ private fun MessageRow(
             } else {
                 glow.snapTo(0f)
             }
+        }
+
+        if (msg.kind == MessageKind.CALL) {
+            // No answering, reacting or editing; „Löschen“ takes back what the user posted of it.
+            CallCardRow(
+                sessions,
+                msg.token,
+                msg,
+                lit = { glow.value },
+                onOpen = onOpenCall,
+                onDelete = if (canChat && m.status == null && msg.call?.ownIds?.isNotEmpty() == true) ({ onDelete(msg) }) else null,
+            )
+            return
         }
 
         Box(
@@ -1269,6 +1333,7 @@ private fun MessageRow(
                                     metaColor,
                                     own,
                                     Modifier.padding(bottom = if (msg.text.isEmpty()) 0.dp else 4.dp),
+                                    transcribing = transcribing,
                                     onLongPress = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         menu = true
@@ -1395,6 +1460,10 @@ private fun MessageRow(
                                 } else if (msg.text.isNotEmpty()) {
                                     add(MenuAction("Kopieren") { clipboard.setText(AnnotatedString(msg.text)) })
                                 }
+                                // docs/transcripts.md „Menü“: what was said, or the way to get it.
+                                val said = msg.transcript?.text.orEmpty()
+                                if (said.isNotEmpty()) add(MenuAction("Transkript kopieren") { clipboard.setText(AnnotatedString(said)) })
+                                if (delivered && msg.transcribable && !transcribing) add(MenuAction("Transkribieren") { onTranscribe(msg) })
                                 // In the outbox „Löschen“ only discards locally, without asking.
                                 if (!delivered) {
                                     add(MenuAction("Löschen", danger = true) { onDiscard(msg) })

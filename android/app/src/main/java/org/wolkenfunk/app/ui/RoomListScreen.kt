@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.wolkenfunk.app.SessionManager
+import org.wolkenfunk.app.call.RecordingNotifications
 import org.wolkenfunk.app.UiState
 import uniffi.talk_ffi.ConnectionState
 import uniffi.talk_ffi.RoomView
@@ -187,8 +188,9 @@ fun RoomListScreen(
     val listEmpty = sections.isEmpty() && query.isEmpty() && !emptyFolder
     // Title bar, status bar and folder row turn grey together (docs/folders.md).
     val scrolled = listState.scrolled()
-    // Their item only with something to show: an empty first item counts as scrolled past.
+    // „Aufnahme bereit“ in the row of its chat (docs/calls.md „Nach dem Anruf“); the newest recording speaks for it.
     val recordings by sessions.recordings.collectAsStateWithLifecycle()
+    val waiting = remember(recordings) { recordings.asReversed().associate { it.token to RecordingNotifications.title(it) } }
 
     Scaffold(
         floatingActionButton = {
@@ -292,16 +294,13 @@ fun RoomListScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                if (query.isEmpty() && recordings.isNotEmpty()) item(key = "recordings", contentType = "recordings") {
-                    RecordingBanners(sessions) { sessions.openRoom(it) }
-                }
                 for (section in sections) {
                     // „Favoriten“, „Chats“, „Archiviert“: plain titles, nothing collapses.
                     if (section.title.isNotEmpty()) {
                         item(key = "h-${section.id}", contentType = "title") { SectionTitle(section.title) }
                     }
                     items(section.rooms, key = { "${section.id}:${it.token}" }, contentType = { "room" }) { room ->
-                        RoomRow(room, sessions, now, onMenu = { menuFor = room.token }) { sessions.openRoom(room.token) }
+                        RoomRow(room, sessions, now, waiting[room.token], onMenu = { menuFor = room.token }) { sessions.openRoom(room.token) }
                     }
                 }
                 if (hits.isNotEmpty()) {
@@ -396,7 +395,15 @@ internal fun rememberReduceMotion(): Boolean {
 /** One conversation, laid out with Signal's metrics (48dp avatar, 2-line summary, 84dp min height). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RoomRow(room: RoomView, sessions: SessionManager, now: Long, onMenu: () -> Unit, onClick: () -> Unit) {
+private fun RoomRow(
+    room: RoomView,
+    sessions: SessionManager,
+    now: Long,
+    /** „Aufnahme bereit“: a recording of this chat waits for the user (docs/calls.md „Nach dem Anruf“). */
+    recording: String?,
+    onMenu: () -> Unit,
+    onClick: () -> Unit,
+) {
     val colors = LocalTalkColors.current
     val haptics = LocalHapticFeedback.current
     // docs/settings.md „Stummgeschaltete Chats“: 2 counts only mentions, 3 is off.
@@ -407,8 +414,14 @@ private fun RoomRow(room: RoomView, sessions: SessionManager, now: Long, onMenu:
     val unread = room.unreadMessages > 0
     val last = room.lastMessage
     val type = room.roomType.toInt()
-    val preview = remember(last, type, onSurface) {
+    val preview = remember(last, type, onSurface, recording, colors.accent) {
         buildAnnotatedString {
+            if (recording != null) {
+                withStyle(SpanStyle(color = colors.accent, fontWeight = FontWeight.SemiBold, fontStyle = FontStyle.Normal)) {
+                    append(recording)
+                    append(" · ")
+                }
+            }
             val text = last?.let { withAttachment(it.text, it.attachment, it.location) }.orEmpty()
             when {
                 last == null -> {}
