@@ -773,6 +773,7 @@ impl Engine {
     /// Hands what the engine learns about a chat on to the index. A cleared history
     /// starts the chat over.
     pub(crate) fn index_messages(&self, token: &str, messages: &[ChatMessage], updates: &[ChatMessage], cover: Option<(i64, i64)>) {
+        self.learn(token, messages, updates);
         if !self.search.enabled() {
             return;
         }
@@ -817,6 +818,10 @@ impl Engine {
         out.total = matches.total as u32;
         out.more = matches.more;
         out.hits = matches.found.into_iter().filter_map(|f| self.search_hit(&q, &rooms, f)).collect();
+        // Summary and text of one voice message lead to the same place.
+        let (mut seen, before) = (HashSet::new(), out.hits.len());
+        out.hits.retain(|h| seen.insert((h.token.clone(), h.message_id)));
+        out.total -= (before - out.hits.len()) as u32;
         out
     }
 
@@ -847,6 +852,9 @@ impl Engine {
                 }
                 let Some((room_name, is_group)) = rooms.get(&e.token) else { continue };
                 let is_own = self.is_own(&e.actor_type, &e.actor_id);
+                if !known.insert((e.token.clone(), self.shown_id(&e.token, e.message_id))) {
+                    continue;
+                }
                 known.insert((e.token.clone(), e.message_id));
                 extra.push(SearchHit {
                     snippet: q.snippet(&e.text),
@@ -857,7 +865,7 @@ impl Engine {
                     show_actor: is_own || *is_group,
                     is_own,
                     timestamp: e.timestamp,
-                    message_id: e.message_id,
+                    message_id: self.shown_id(&e.token, e.message_id),
                     token: e.token,
                 });
             }
@@ -924,7 +932,7 @@ impl Engine {
             show_actor: is_own || *is_group,
             is_own,
             timestamp: f.ts,
-            message_id: f.id,
+            message_id: self.shown_id(&f.token, f.id),
             token: f.token,
         })
     }

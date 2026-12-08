@@ -8,6 +8,8 @@ use crate::{CoreError, TalkSession};
 pub enum PushMessage {
     Call { token: String, notification_id: i64, subject: String },
     Chat { token: String, notification_id: i64, subject: String },
+    /// A recording is ready (or failed): one quiet entry per conversation.
+    Recording { token: String, notification_id: i64, subject: String },
     Delete { notification_ids: Vec<i64> },
     DeleteAll,
     Other { app: String, subject: String },
@@ -18,6 +20,7 @@ impl From<core::PushMessage> for PushMessage {
         match m {
             core::PushMessage::Call { token, notification_id, subject } => Self::Call { token, notification_id, subject },
             core::PushMessage::Chat { token, notification_id, subject } => Self::Chat { token, notification_id, subject },
+            core::PushMessage::Recording { token, notification_id, subject } => Self::Recording { token, notification_id, subject },
             core::PushMessage::Delete { notification_ids } => Self::Delete { notification_ids },
             core::PushMessage::DeleteAll => Self::DeleteAll,
             core::PushMessage::Other { app, subject } => Self::Other { app, subject },
@@ -30,6 +33,7 @@ impl From<PushMessage> for core::PushMessage {
         match m {
             PushMessage::Call { token, notification_id, subject } => Self::Call { token, notification_id, subject },
             PushMessage::Chat { token, notification_id, subject } => Self::Chat { token, notification_id, subject },
+            PushMessage::Recording { token, notification_id, subject } => Self::Recording { token, notification_id, subject },
             PushMessage::Delete { notification_ids } => Self::Delete { notification_ids },
             PushMessage::DeleteAll => Self::DeleteAll,
             PushMessage::Other { app, subject } => Self::Other { app, subject },

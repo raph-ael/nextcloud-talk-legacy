@@ -19,6 +19,9 @@ const PERMISSIONS: i64 = 510;
 /// Hidden in the clients, never counted or shown as last message.
 const HIDDEN: &[&str] = &["reaction", "reaction_deleted", "reaction_revoked", "message_deleted", "message_edited"];
 
+/// The transcription bot (docs/transcripts.md).
+pub const BOT: &str = "transcription-bot";
+
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -205,7 +208,16 @@ pub struct CallNotice {
     pub ts: i64,
 }
 
+/// A stored recording, transcript or summary, for whoever recorded.
+pub struct RecordingFile {
+    pub id: i64,
+    pub token: String,
+    pub file: i64,
+    pub ts: i64,
+}
+
 pub struct State {
+    pub recording_files: Vec<RecordingFile>,
     /// The signed-in user's status (`online`, `dnd`, ...).
     pub status: String,
     /// Its message and when the server clears both.
@@ -444,6 +456,7 @@ pub fn mime_for(name: &str) -> &'static str {
         "png" => "image/png",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "md" => "text/markdown",
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
         "m4a" => "audio/mp4",
@@ -482,6 +495,7 @@ impl State {
             availability: String::new(),
             status_automation: false,
             call_notices: Vec::new(),
+            recording_files: Vec::new(),
             me: people.me.clone(),
             people: Vec::new(),
             rooms: Vec::new(),
@@ -875,9 +889,9 @@ impl State {
         let mut v = json!({
             "id": m.id,
             "token": room.token,
-            "actorType": "users",
+            "actorType": if m.actor == BOT { "bots" } else { "users" },
             "actorId": m.actor,
-            "actorDisplayName": self.name_of(&m.actor),
+            "actorDisplayName": if m.actor == BOT { "Transkription".to_string() } else { self.name_of(&m.actor) },
             "timestamp": m.ts,
             "message": m.text,
             // PHP sends empty objects as [].

@@ -31,6 +31,7 @@ Das entscheidet der Server, die App kann es nicht ändern:
   - einer gewöhnlichen Nachricht, wenn der Benutzer mit einer anderen Sitzung gerade in diesem Chat aktiv ist. Erwähnungen und Antworten kommen trotzdem.
   - einem Server mit mehr als 1000 Benutzern ohne Abo. Der schickt an keinen Proxy. „Push testen“ zeigt das.
 - **Gelesen an anderer Stelle** kommt als Löschung mit den IDs der Benachrichtigungen.
+- **Nach einer Aufnahme** kommt je ein Push für Aufnahme, Transkript und Zusammenfassung, nur an den, der sie gestartet hat. Der Kern liefert dafür `PushMessage.Recording`. Daraus wird **ein** Eintrag je Chat, „Aufnahme bereit“ mit dem Namen des Chats, ohne Ton. Der nächste ersetzt ihn. iOS kann einen Push nicht verschlucken, dort werden die weiteren auch still ersetzt.
 - **Ein verpasster Anruf hat keinen eigenen Push.** Die gespeicherte Benachrichtigung wird nur umbenannt.
 - Der Text ist kurz: der Server kürzt die Nachricht auf 100 Zeichen, und alles zusammen muss in rund 200 Byte passen. Umlaute und Emoji zählen mehrfach.
 

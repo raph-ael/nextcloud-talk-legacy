@@ -21,10 +21,12 @@ use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 
 use crate::cache::Cache;
-use crate::call::{CallManager, CallView, MediaEngine, MediaReport, RecordingNotice, Recordings, RoomInfo};
+use crate::call::cards::Cards;
+use crate::call::{CallCard, CallManager, CallView, MediaEngine, MediaReport, RecordingNotice, Recordings, RoomInfo};
 use crate::mentions::{EditDraft, MentionPick, MentionView};
 use crate::outbox::{Outbox, PendingMessage};
 use crate::search::Index;
+use crate::transcripts::{TranscriptView, Transcripts};
 use crate::voice::VoiceStore;
 
 use crate::client::TalkClient;
@@ -265,7 +267,7 @@ pub struct MessageView {
     pub timestamp: i64,
     /// Message text; for file messages the caption (empty without one).
     pub text: String,
-    /// `text`, `system` or `deleted`.
+    /// `text`, `system`, `deleted` or `call` (then `call` is set).
     pub kind: &'static str,
     pub system_message: String,
     pub reference_id: String,
@@ -294,6 +296,12 @@ pub struct MessageView {
     pub mentions: Vec<MentionView>,
     /// Somebody else mentions the user here (their name or everybody).
     pub mentions_me: bool,
+    /// For voice messages: their text, once there is one (docs/transcripts.md).
+    pub transcript: Option<TranscriptView>,
+    /// A voice message without a text that the server could transcribe (`transcribe`).
+    pub transcribable: bool,
+    /// For `kind` `call`: what was recorded in a call (docs/calls.md „Anruf im Chat“).
+    pub call: Option<CallCard>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -409,6 +417,12 @@ pub struct Engine {
     pub(crate) voice: Arc<VoiceStore>,
     pub(crate) calls: CallManager,
     pub(crate) recordings: Recordings,
+    pub(crate) transcripts: Transcripts,
+    pub(crate) cards: Cards,
+    /// The server's speech recognition is there for this user.
+    pub(crate) can_transcribe: AtomicBool,
+    /// Last message and unread count for which a chat was asked for transcripts.
+    pub(crate) transcripts_asked: Mutex<HashMap<String, (i64, i64)>>,
     notices: Mutex<Notices>,
     /// The user's status. "Do not disturb": nothing announces or rings, except in
     /// conversations marked as important (the server sends no push then either).
@@ -450,6 +464,8 @@ impl Engine {
             important_supported: known("important_supported"),
             ..Default::default()
         };
+        let recordings = Recordings::load(cache.meta("recording_choices"));
+        let can_transcribe = known("can_transcribe");
         let call_mark = cache.meta("call_mark").and_then(|v| v.parse().ok());
         let state = State {
             rooms: cached.into_iter().map(|r| (r.token.clone(), r)).collect(),
@@ -482,9 +498,15 @@ impl Engine {
             search_task: Mutex::default(),
             mention_lists: Mutex::default(),
             mention_load: tokio::sync::Mutex::new(()),
+            transcripts: Transcripts::new(
+                cache.transcripts().into_iter().filter_map(|(t, j)| Some((t, serde_json::from_str(&j).ok()?))).collect(),
+            ),
+            cards: Cards::default(),
+            can_transcribe: AtomicBool::new(can_transcribe),
+            transcripts_asked: Mutex::default(),
             cache,
             calls: CallManager::default(),
-            recordings: Recordings::default(),
+            recordings,
             notices: Mutex::new(notices),
             dnd_told: Mutex::new(DndView { supported: dnd.supported, important_supported: dnd.important_supported, ..Default::default() }),
             dnd: Mutex::new(dnd),
@@ -593,6 +615,7 @@ impl Engine {
             old.abort();
         }
         self.spawn_search_sync();
+        self.check_transcription();
         user.and(first)
     }
 
@@ -687,6 +710,7 @@ impl Engine {
         if rooms.is_empty() {
             return;
         }
+        let rooms: Vec<Room> = rooms.into_iter().map(|r| self.without_attached(r)).collect();
         self.cache.put_rooms(rooms.clone(), false);
         let views = {
             let mut st = self.state.lock().unwrap();
@@ -904,7 +928,8 @@ impl Engine {
         st.last_full.is_some() || !st.rooms.is_empty()
     }
 
-    fn apply_rooms(&self, batch: crate::client::RoomsBatch, full: bool) {
+    fn apply_rooms(&self, mut batch: crate::client::RoomsBatch, full: bool) {
+        batch.rooms = batch.rooms.into_iter().map(|r| self.without_attached(r)).collect();
         if full || !batch.rooms.is_empty() {
             self.cache.put_rooms(batch.rooms.clone(), full);
             self.index_rooms(&batch.rooms, full);
@@ -952,7 +977,7 @@ impl Engine {
             .notices
             .lock()
             .unwrap()
-            .server(rooms, all, |m| self.is_own(&m.actor_type, &m.actor_id), quiet);
+            .server(rooms, all, |m| self.is_own(&m.actor_type, &m.actor_id), |m| self.is_attached(m), quiet);
         let items: Vec<MessageNotice> = scan
             .notify
             .iter()
@@ -985,6 +1010,7 @@ impl Engine {
             self.sink.emit(Event::MessageNotices { items, since_start });
         }
         self.spawn_catch_up(behind);
+        self.spawn_catch_up(self.missing_transcripts(rooms));
     }
 
     fn spawn_catch_up(&self, tokens: Vec<String>) {
@@ -1324,6 +1350,7 @@ impl Engine {
     /// chat, which `cached_chat` shows again (docs/search.md).
     pub async fn messages_around(&self, token: &str, message_id: i64) -> Result<ChatPage> {
         self.cache.flush().await;
+        let message_id = self.shown_id(token, message_id);
         if let Some(r) = self.cache.range(token).filter(|r| (r.oldest_id..=r.newest_id).contains(&message_id)) {
             let (mut messages, more) = self.cache.messages(token, Some(message_id + 1), PAGE_SIZE + 1);
             if messages.last().is_some_and(|m| m.id == message_id) {
@@ -1564,7 +1591,21 @@ impl Engine {
         if before.as_ref().is_some_and(ChatMessage::is_deleted) {
             return Ok(());
         }
+        // Before they lose their link with it.
+        let transcript = self.transcripts.parts_of(token, message_id);
         let answer = self.guard(self.client.delete_message(token, message_id).await)?;
+        // Only moderators may delete what a bot wrote; elsewhere it stays, visible.
+        if !transcript.is_empty() && self.can_delete_others(token) {
+            for id in transcript {
+                let before = self.cache.message(token, id);
+                match self.guard(self.client.delete_message(token, id).await) {
+                    Ok(answer) => self.apply_answer(token, answer, before.as_ref()),
+                    Err(e) => tracing::warn!(%token, id, "transcript not deleted: {e}"),
+                }
+            }
+            // Deleted in the cache too before the voice message lets go of it.
+            self.cache.flush().await;
+        }
         self.apply_answer(token, answer, before.as_ref());
         Ok(())
     }
@@ -1680,6 +1721,7 @@ impl Engine {
     /// [`Self::mark_read`]; says whether there was anything to mark (then the list
     /// changed and the conversation's notification was cleared).
     async fn mark_read_changed(&self, token: &str, message_id: i64) -> Result<bool> {
+        let message_id = self.read_through(token, message_id).await;
         let changed = {
             let mut st = self.state.lock().unwrap();
             match st.rooms.get_mut(token) {
@@ -1722,6 +1764,8 @@ impl Engine {
         self.shutdown();
         self.outbox.clear();
         self.cache.clear();
+        self.transcripts.clear();
+        self.cards.clear();
         self.search.clear();
         self.client.revoke_app_password().await
     }
@@ -1842,11 +1886,16 @@ impl Engine {
     }
 
     /// Belongs in the chat as a bubble or a line.
-    fn is_shown(&self, m: &ChatMessage) -> bool {
-        is_visible(m) && !self.is_gone(m)
+    pub(crate) fn is_shown(&self, m: &ChatMessage) -> bool {
+        is_visible(m)
+            && !self.is_gone(m)
+            && !self.transcripts.is_attached(&m.token, m.id)
+            && !crate::transcripts::is_leftover(m)
+            && !self.cards.is_hidden(m)
     }
 
     fn page(&self, messages: Vec<ChatMessage>, last_common_read: Option<i64>) -> ChatPage {
+        self.learn_page(&messages);
         let has_more = messages.len() as u32 >= PAGE_SIZE;
         let oldest_id = messages.iter().map(|m| m.id).min();
         let unlimited = messages.first().is_some_and(|m| self.edit_unlimited(&m.token));
@@ -1868,6 +1917,7 @@ impl Engine {
 
     /// A page of cached messages (already known to be in the cache's range).
     fn cached_page(&self, messages: Vec<ChatMessage>, has_more: bool, last_common_read: Option<i64>) -> ChatPage {
+        self.learn_page(&messages);
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
@@ -1889,7 +1939,7 @@ impl Engine {
     }
 
     /// Own messages can be edited without a time limit here ("note to self").
-    fn edit_unlimited(&self, token: &str) -> bool {
+    pub(crate) fn edit_unlimited(&self, token: &str) -> bool {
         let st = self.state.lock().unwrap();
         st.rooms.get(token).is_some_and(|r| r.room_type == RoomType::NoteToSelf)
     }
@@ -1899,12 +1949,15 @@ impl Engine {
         self.view_in(m, self.edit_unlimited(&m.token))
     }
 
-    fn view_in(&self, m: &ChatMessage, edit_unlimited: bool) -> MessageView {
+    pub(crate) fn view_in(&self, m: &ChatMessage, edit_unlimited: bool) -> MessageView {
         let deleted = m.is_deleted();
         let is_own = self.is_own(&m.actor_type, &m.actor_id);
+        let call = self.cards.view(&m.token, m.id);
+        let voice = !deleted && m.message_type == "voice-message" && m.id > 0;
+        let transcript = if voice { self.transcripts.view(&m.token, m.id) } else { None };
         let quiet = m.silent && !is_own && !deleted && !m.is_system();
         // On the server, and neither a system message nor deleted.
-        let deletable = m.id > 0 && !deleted && !m.is_system();
+        let deletable = m.id > 0 && !deleted && !m.is_system() && call.is_none();
         let mentions = match deleted || m.is_system() {
             true => Vec::new(),
             false => m.mentions(&self.me.read().unwrap()),
@@ -1916,8 +1969,15 @@ impl Engine {
             actor_id: m.actor_id.clone(),
             author: m.actor_display_name.clone(),
             timestamp: m.timestamp,
-            text: if deleted { String::new() } else { m.caption_text() },
-            kind: if deleted {
+            text: match (&call, crate::call::cards::call_line(m)) {
+                _ if deleted => String::new(),
+                (Some(card), _) => card.title.clone(),
+                (None, Some(line)) => line,
+                _ => m.caption_text(),
+            },
+            kind: if call.is_some() {
+                "call"
+            } else if deleted {
                 "deleted"
             } else if m.is_system() {
                 "system"
@@ -1931,7 +1991,7 @@ impl Engine {
             quiet,
             markdown: m.markdown,
             // A deleted message says nothing, so it quotes nothing either.
-            reply_to: m.parent.as_deref().filter(|_| !deleted).map(|p| ReplyPreview {
+            reply_to: m.parent.as_deref().filter(|_| !deleted).map(|p| self.linked_quote(&m.token, p).unwrap_or_else(|| ReplyPreview {
                 id: p.id,
                 author: p.actor_display_name.clone(),
                 text: if p.message_type == "comment_deleted" {
@@ -1942,10 +2002,10 @@ impl Engine {
                 is_own: self.is_own(&p.actor_type, &p.actor_id),
                 attachment: p.attachment(),
                 location: p.location(),
-            }),
+            })),
             reactions: m.reactions.clone(),
             reactions_self: m.reactions_self.clone(),
-            attachment: if deleted { None } else { m.attachment() },
+            attachment: if deleted || call.is_some() { None } else { m.attachment() },
             location: if deleted { None } else { m.location() },
             deletable,
             // Text and files (their caption); no voice message, poll or location.
@@ -1956,6 +2016,11 @@ impl Engine {
             edit_until: (!edit_unlimited).then_some(m.timestamp + EDIT_WINDOW_S),
             mentions_me: !is_own && mentions.iter().any(|x| x.is_self),
             mentions,
+            transcribable: voice
+                && self.can_transcribe.load(Ordering::Relaxed)
+                && transcript.as_ref().is_none_or(|t| t.text.is_empty()),
+            transcript,
+            call,
         }
     }
 
@@ -1970,7 +2035,10 @@ impl Engine {
     }
 
     /// A message as one line, for the conversation list and for notifications.
-    fn preview(&self, m: &ChatMessage) -> MessagePreview {
+    pub(crate) fn preview(&self, m: &ChatMessage) -> MessagePreview {
+        if let Some(preview) = self.linked_preview(m) {
+            return preview;
+        }
         MessagePreview {
             author: m.actor_display_name.clone(),
             text: if m.message_type == "comment_deleted" {
@@ -2034,6 +2102,7 @@ impl Engine {
             self.sink.emit(Event::ParticipantsChanged { token: token.to_string() });
         }
         let mut updates = parent_updates(&messages);
+        self.learn(token, &messages, &updates);
         // A message that came and changed in the same batch has its quote right there.
         for u in updates.iter_mut().filter(|u| u.parent.is_none()) {
             u.parent = messages.iter().find(|m| m.id == u.id).and_then(|m| m.parent.clone());

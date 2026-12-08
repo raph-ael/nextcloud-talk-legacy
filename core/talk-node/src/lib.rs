@@ -430,6 +430,25 @@ impl TalkSession {
             .map(|e| core::message_error_text(core::MessageOp::Edit, &e)))
     }
 
+    /// Lets the server turn a voice message into text, for this device only. Resolves to a
+    /// short German error text to show, or `null` on success.
+    #[napi]
+    pub async fn transcribe(&self, token: String, message_id: i64) -> Option<String> {
+        self.engine.transcribe(&token, message_id).await.err().map(|e| core::transcribe_error_text(&e))
+    }
+
+    /// Summary and transcript of a call in the chat: `{ summary, transcript }`.
+    #[napi(ts_return_type = "Promise<any>")]
+    pub async fn call_texts(&self, token: String, message_id: i64) -> Result<Value> {
+        json(&self.engine.call_texts(&token, message_id).await.map_err(to_napi)?)
+    }
+
+    /// The same for a recording that is still private.
+    #[napi(ts_return_type = "Promise<any>")]
+    pub async fn recording_texts(&self, id: i64) -> Result<Value> {
+        json(&self.engine.recording_texts(id).await.map_err(to_napi)?)
+    }
+
     /// Deletes a message for everybody. Resolves to a short German error text to show, or
     /// `null` on success.
     #[napi]

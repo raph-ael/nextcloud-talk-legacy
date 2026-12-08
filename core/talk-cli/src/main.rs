@@ -453,7 +453,10 @@ async fn main() -> Result<()> {
         } else {
             let items = engine.recording_notices();
             for n in &items {
-                println!("{:<8} {:<10} {:<18} {:?} {} teilen={}", n.id, n.token, n.kind_label(), n.room_name, n.file_name, n.can_share);
+                println!(
+                    "{:<8} {:<10} {:?} {} Aufnahme={} Transkript={} Zusammenfassung={} teilen={} {}",
+                    n.id, n.token, n.room_name, n.recorded, n.recording.is_some(), n.has_transcript, n.has_summary, n.can_share, n.failure
+                );
             }
             eprintln!("{} Hinweise", items.len());
         }

@@ -96,42 +96,27 @@ impl From<core::CallRecording> for CallRecording {
     }
 }
 
-#[derive(uniffi::Enum, Clone, Copy, PartialEq, Eq)]
-pub enum RecordingNoticeKind {
-    Recording,
-    Transcript,
-    Summary,
-    RecordingFailed,
-    TranscriptFailed,
-    SummaryFailed,
-}
-
-impl From<core::RecordingNoticeKind> for RecordingNoticeKind {
-    fn from(k: core::RecordingNoticeKind) -> Self {
-        match k {
-            core::RecordingNoticeKind::Recording => Self::Recording,
-            core::RecordingNoticeKind::Transcript => Self::Transcript,
-            core::RecordingNoticeKind::Summary => Self::Summary,
-            core::RecordingNoticeKind::RecordingFailed => Self::RecordingFailed,
-            core::RecordingNoticeKind::TranscriptFailed => Self::TranscriptFailed,
-            core::RecordingNoticeKind::SummaryFailed => Self::SummaryFailed,
-        }
-    }
-}
-
-/// A finished recording (transcript, summary, or a failure) waiting for the user.
+/// A finished recording waiting for the user who started it, with its transcript and
+/// summary as far as they are there (docs/calls.md „Nach dem Anruf“).
 #[derive(uniffi::Record, Clone)]
 pub struct RecordingNotice {
-    /// Pass to `share_recording` / `dismiss_recording`.
+    /// Pass to `share_recording` / `dismiss_recording` / `recording_texts`.
     pub id: i64,
     pub token: String,
     pub room_name: String,
-    pub kind: RecordingNoticeKind,
-    pub file_name: String,
+    /// "7.12.2026, 22:15" (may be empty).
+    pub recorded: String,
     /// Unix seconds.
     pub timestamp: i64,
-    /// "In Chat teilen" possible (otherwise only dismiss).
+    pub recording: Option<crate::FileAttachment>,
+    pub has_transcript: bool,
+    pub has_summary: bool,
+    /// Transcript or summary are in the chat already: only the recording is still private.
+    pub texts_posted: bool,
+    /// There is something to post (otherwise only dismiss).
     pub can_share: bool,
+    /// "Transkript fehlgeschlagen", or empty.
+    pub failure: String,
 }
 
 impl From<core::RecordingNotice> for RecordingNotice {
@@ -140,11 +125,59 @@ impl From<core::RecordingNotice> for RecordingNotice {
             id: n.id,
             token: n.token,
             room_name: n.room_name,
-            kind: n.kind.into(),
-            file_name: n.file_name,
+            recorded: n.recorded,
             timestamp: n.timestamp,
+            recording: n.recording.map(Into::into),
+            has_transcript: n.has_transcript,
+            has_summary: n.has_summary,
+            texts_posted: n.texts_posted,
             can_share: n.can_share,
+            failure: n.failure,
         }
+    }
+}
+
+/// What was recorded in a call and posted to the chat (docs/calls.md „Anruf im Chat“).
+#[derive(uniffi::Record, Clone)]
+pub struct CallCard {
+    /// "Anruf · 32 Min. · 4 Personen", or "Anruf".
+    pub title: String,
+    /// "7.12.2026, 22:15" (may be empty).
+    pub recorded: String,
+    /// Markdown. Empty: ask `call_texts` when `has_summary`.
+    pub summary: String,
+    pub has_summary: bool,
+    pub has_transcript: bool,
+    pub recording: Option<crate::FileAttachment>,
+    /// The user's own messages in the card: deleting them takes them back.
+    pub own_ids: Vec<i64>,
+}
+
+impl From<core::CallCard> for CallCard {
+    fn from(c: core::CallCard) -> Self {
+        Self {
+            title: c.title,
+            recorded: c.recorded,
+            summary: c.summary,
+            has_summary: c.has_summary,
+            has_transcript: c.has_transcript,
+            recording: c.recording.map(Into::into),
+            own_ids: c.own_ids,
+        }
+    }
+}
+
+/// The texts of a recorded call, for its page.
+#[derive(uniffi::Record, Clone)]
+pub struct CallTexts {
+    /// Markdown.
+    pub summary: String,
+    pub transcript: String,
+}
+
+impl From<core::CallTexts> for CallTexts {
+    fn from(t: core::CallTexts) -> Self {
+        Self { summary: t.summary, transcript: t.transcript }
     }
 }
 
@@ -480,12 +513,23 @@ impl TalkSession {
         self.engine.recording_notices().into_iter().map(Into::into).collect()
     }
 
-    /// "In Chat teilen": posts the file into its conversation, removes the notice.
+    /// "Für alle in den Chat stellen": recording, transcript and summary, without
+    /// notifying anybody. What is still to come follows by itself.
     pub async fn share_recording(&self, id: i64) -> Result<(), CoreError> {
         Ok(self.engine.share_recording(id).await?)
     }
 
-    /// "Verwerfen": removes the notice (the file stays in the user's files).
+    /// Summary and transcript of a recording that is still private.
+    pub async fn recording_texts(&self, id: i64) -> Result<CallTexts, CoreError> {
+        Ok(self.engine.recording_texts(id).await?.into())
+    }
+
+    /// Summary and transcript of a call in the chat.
+    pub async fn call_texts(&self, token: String, message_id: i64) -> Result<CallTexts, CoreError> {
+        Ok(self.engine.call_texts(&token, message_id).await?.into())
+    }
+
+    /// "Nur für mich behalten": removes the notice (the files stay with the user).
     pub async fn dismiss_recording(&self, id: i64) -> Result<(), CoreError> {
         Ok(self.engine.dismiss_recording(id).await?)
     }

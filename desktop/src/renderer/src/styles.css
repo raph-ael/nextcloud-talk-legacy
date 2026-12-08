@@ -2182,6 +2182,7 @@ button.who-row:focus-visible {
 }
 .voice-msg .voice-play {
   background: #fff;
+  color: #1b1b1b;
 }
 .msg.own .voice-msg .voice-play {
   background: rgb(255 255 255 / 0.16);
@@ -3432,86 +3433,181 @@ button.call-tile.screen:hover::after {
   background: var(--accent);
 }
 
-/* Finished recordings: conversation list and chat */
-.rec-banners {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0 11px 8px;
-}
-.rec-banners.in-chat {
-  margin: 8px 16px 0;
-}
-.rec-banner {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 8px 10px 8px 12px;
-  border-radius: 10px;
-  background: var(--fill);
-  border-left: 3px solid #f0453a;
+/* ---------- recorded calls and transcripts (docs/calls.md, docs/transcripts.md) ---------- */
+.link-btn {
+  align-self: flex-start;
+  padding: 2px 0;
   font-size: 13px;
   line-height: 18px;
-}
-.rec-banner.failed {
-  border-left-color: var(--text-muted);
-}
-.rec-banner-text {
-  flex: 1 1 160px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  color: inherit;
-}
-.rec-banner-text:disabled {
-  cursor: default;
-}
-.rec-banner-text strong {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.rec-banner-file {
-  font-weight: 400;
-}
-.rec-banner-actions {
-  display: flex;
-  gap: 6px;
-  margin-left: auto;
-}
-.rec-banner-btn {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 14px;
-  background: var(--fill-pressed);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.rec-banner-btn:hover:not(:disabled) {
-  background: var(--border);
-}
-.rec-banner-btn.primary {
-  background: var(--accent);
-  color: #fff;
-}
-.rec-banner-btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-.rec-banner-btn:disabled {
-  opacity: 0.5;
-}
-.rec-banners-more {
-  align-self: flex-start;
-  padding: 2px 4px;
-  font-size: 12px;
   font-weight: 600;
   color: var(--accent);
 }
-.rec-banners-more:hover {
+.link-btn:hover {
   text-decoration: underline;
+}
+.rec-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 45vh;
+  margin: 8px 16px 0;
+  overflow-y: auto;
+}
+.rec-card {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 13px;
+  line-height: 18px;
+}
+.rec-card-head {
+  display: flex;
+  flex-direction: column;
+}
+.rec-card-head strong {
+  font-weight: 600;
+}
+.rec-card-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.rec-card-buttons .link-btn {
+  align-self: center;
+  margin-right: auto;
+}
+.room-recording {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--accent);
+}
+.recording-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.call-row {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+}
+.bubble.call-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, 380px);
+  padding: 12px 14px;
+}
+.call-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.call-card-title svg {
+  flex-shrink: 0;
+}
+.call-card-title strong {
+  font-weight: 600;
+}
+.call-card-date {
+  margin-top: -6px;
+  padding-left: 24px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.call-card-summary {
+  max-height: 120px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  mask-image: linear-gradient(#000 88px, transparent 120px);
+}
+.voice-msg.file-player {
+  width: 100%;
+  max-width: 300px;
+}
+.voice-msg.with-text {
+  width: 300px;
+}
+.transcript {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  font-size: 13px;
+  line-height: 18px;
+}
+.transcript.failed {
+  opacity: 0.75;
+}
+.msg.own .transcript.muted {
+  color: inherit;
+}
+.transcript-text {
+  white-space: pre-wrap;
+}
+.transcript-text.short {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.transcript-more {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.8;
+}
+.transcript-more:hover {
+  text-decoration: underline;
+}
+.modal.call-page {
+  width: min(100%, 620px);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+}
+.call-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.call-page-head .dialog-title {
+  margin: 0;
+}
+.call-page-body {
+  padding: 14px 20px 20px;
+  overflow-y: auto;
+  outline: none;
+}
+.call-page-section {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 14px 0 4px;
+}
+.call-page-section h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.call-page-text {
+  font-size: 14px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 /* ---------- groups (docs/groups.md) ---------- */

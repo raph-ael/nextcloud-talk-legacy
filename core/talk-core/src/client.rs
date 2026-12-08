@@ -444,6 +444,38 @@ impl TalkClient {
         Ok(self.ocs::<ChatMessage>(rb).await?.0)
     }
 
+    /// Whether the server's speech recognition (`core:audio2text`) is there for this user.
+    pub async fn can_transcribe(&self) -> Result<bool> {
+        match self.ocs::<serde_json::Value>(self.request(Method::GET, "/ocs/v2.php/taskprocessing/tasktypes")).await {
+            Ok((data, _)) => Ok(data.pointer("/types/core:audio2text").is_some()),
+            // Older servers, or not for this account.
+            Err(Error::NotFound | Error::Http { .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Hands an audio file to the server's speech recognition; returns the task id.
+    pub async fn schedule_transcription(&self, file_id: i64) -> Result<i64> {
+        let rb = self.request(Method::POST, "/ocs/v2.php/taskprocessing/schedule").json(&serde_json::json!({
+            "input": {"input": file_id}, "type": "core:audio2text", "appId": "wolkenfunk", "customId": "",
+        }));
+        let (data, _) = self.ocs::<serde_json::Value>(rb).await?;
+        data.pointer("/task/id").and_then(|v| v.as_i64()).ok_or_else(|| Error::Decode("task without id".into()))
+    }
+
+    /// `None` while it runs, else the text; `Some(None)` when it failed.
+    pub async fn transcription(&self, task: i64) -> Result<Option<Option<String>>> {
+        let rb = self.request(Method::GET, &format!("/ocs/v2.php/taskprocessing/task/{task}"));
+        let (data, _) = self.ocs::<serde_json::Value>(rb).await?;
+        Ok(match data.pointer("/task/status").and_then(|s| s.as_str()) {
+            Some("STATUS_SUCCESSFUL") => {
+                Some(data.pointer("/task/output/output").and_then(|o| o.as_str()).map(|o| o.trim().to_string()))
+            }
+            Some("STATUS_SCHEDULED" | "STATUS_RUNNING") => None,
+            _ => Some(None),
+        })
+    }
+
     /// `POST /reaction/{token}/{messageId}`: adds a reaction. Returns all reactions of
     /// the message afterwards.
     pub async fn add_reaction(&self, token: &str, message_id: i64, emoji: &str) -> Result<Reactions> {
@@ -841,6 +873,22 @@ impl TalkClient {
             ]);
         self.ocs::<serde_json::Value>(rb).await?;
         fault("share")
+    }
+
+    /// Posts a file of a call recording like Talk's own "share to chat" (read-only, with
+    /// the type of a recording), but without notifying anybody.
+    pub async fn share_recording(&self, token: &str, path: &str, video: bool) -> Result<()> {
+        let kind = if video { "record-video" } else { "record-audio" };
+        let rb = self.request(Method::POST, "/ocs/v2.php/apps/files_sharing/api/v1/shares").form(&[
+            ("shareType", "10"),
+            ("shareWith", token),
+            ("path", path),
+            ("permissions", "1"),
+            ("referenceId", &new_reference_id()),
+            ("talkMetaData", &serde_json::json!({"messageType": kind, "silent": true}).to_string()),
+        ]);
+        self.ocs::<serde_json::Value>(rb).await?;
+        Ok(())
     }
 
     /// WebDAV GET of a file below the user root, from byte `offset` on (`Range`). The

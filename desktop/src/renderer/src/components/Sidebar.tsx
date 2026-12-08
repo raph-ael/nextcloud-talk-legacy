@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { withAttachment, type FolderView, type RoomView, type SearchHit, type SectionView } from '@shared/core'
+import { recordingNoticeTitle, withAttachment, type FolderView, type RoomView, type SearchHit, type SectionView } from '@shared/core'
 import {
   clearSearch,
   editFolder,
@@ -25,7 +25,7 @@ import { listTime } from '../format'
 import { toast } from '../call/store'
 import { Avatar } from './Avatar'
 import { useAppearance } from '../appearance'
-import { RecordingBanners } from '../call/RecordingBanners'
+import { useRecordingNotices } from '../call/recordings'
 import { NewMessage } from './NewMessage'
 import { OwnAvatar } from './AccountMenu'
 import { MessageMenu, type MenuItem } from './MessageMenu'
@@ -243,7 +243,6 @@ export function Sidebar() {
           />
         </div>
       </div>
-      <RecordingBanners />
       {!compact && browsing && folders.length > 1 && <FolderBar folders={folders} chosen={folder} onChoose={onFolder} onMenu={onFolderMenu} />}
       <nav
         ref={listRef}
@@ -668,6 +667,8 @@ const RoomItem = memo(function RoomItem({
   // „Nur Erwähnungen“ and „Aus“: the number in grey, unless we were mentioned.
   const quiet = muted || (room.notificationLevel === 2 && !room.unreadMention)
   const last = room.lastMessage
+  // docs/calls.md „Nach dem Anruf“: the card itself is in the chat.
+  const recording = useRecordingNotices(room.token)[0]
   let prefix = ''
   let preview = ''
   if (last) {
@@ -710,12 +711,14 @@ const RoomItem = memo(function RoomItem({
         </div>
         <div className="room-bottom">
           <span className={`room-preview${last?.isSystem ? ' system' : ''}`}>
+            {recording && <span className="room-recording">{recordingNoticeTitle(recording)} · </span>}
             {prefix && <span className="room-prefix">{prefix}</span>}
             {preview}
           </span>
-          {(room.hasCall || unread) && (
+          {(room.hasCall || unread || (compact && recording)) && (
             <span className="room-indicators">
               {room.hasCall && <span className="call-dot" title="Laufender Anruf" />}
+              {compact && recording && <span className="recording-dot" title={recordingNoticeTitle(recording)} />}
               {unread && room.unreadMention && (
                 <span className="badge mention" title="Erwähnt">
                   @

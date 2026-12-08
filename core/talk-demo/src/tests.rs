@@ -2102,3 +2102,139 @@ async fn do_not_disturb() {
     assert_eq!(engine.dnd_schedule().await.unwrap().on, Some(true));
     engine.shutdown();
 }
+
+/// docs/transcripts.md: what a transcription bot answers is part of the voice message, for
+/// the chat, the unread count, the read marker and the conversation list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_transcript_belongs_to_its_voice_message() {
+    let server = serve().await;
+    let dir = std::env::temp_dir().join(format!("talk-demo-test-{}", uuid::Uuid::new_v4().simple()));
+    let account = Account { server: server.clone(), user: "demo".into(), app_password: "demo".into() };
+    let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+    let engine = Engine::new(TalkClient::new(account, Platform::Cli).unwrap(), sink.clone(), Some(dir.clone()));
+    engine.start().await.unwrap();
+    let say = |form: Vec<(&'static str, &'static str)>| {
+        let url = format!("{server}/demo/voice");
+        async move {
+            let r: Value = reqwest::Client::new().post(url).form(&form).send().await.unwrap().json().await.unwrap();
+            r["ocs"]["data"]["id"].as_i64().unwrap()
+        }
+    };
+    let room = |token: &str| engine.rooms().into_iter().find(|r| r.token == token).unwrap();
+
+    // Live: the voice message gets its text, the bot never shows.
+    engine.open_chat("lena").await.unwrap();
+    let long = say(vec![("token", "lena"), ("bot", "long")]).await;
+    let added = || -> Vec<MessageView> {
+        let events = sink.0.lock().unwrap();
+        events.iter().filter_map(|e| match e { Event::MessagesAdded { messages, .. } => Some(messages.clone()), _ => None }).flatten().collect()
+    };
+    let with_text = |m: &MessageView| m.id == long && m.transcript.as_ref().is_some_and(|t| t.text.starts_with("Hallo") && t.summary.contains("Listen"));
+    until("the transcript", || added().iter().any(with_text) || updates(&sink, long).iter().any(with_text)).await;
+    assert!(added().iter().all(|m| m.actor_type != "bots"));
+    until("the preview", || room("lena").last_message.is_some_and(|m| m.text.starts_with("Hallo") && m.author == "Lena Hoffmann")).await;
+    // Read with the voice message.
+    engine.mark_read("lena", long).await.unwrap();
+    engine.refresh_rooms(true).await.unwrap();
+    assert_eq!((room("lena").unread_messages, room("lena").last_read_message), (0, long + 2));
+
+    // Opened later: one unread message, not three.
+    let closed = say(vec![("token", "paul"), ("bot", "long")]).await;
+    let before = room("paul").unread_messages;
+    engine.refresh_rooms(true).await.unwrap();
+    until("one more unread", || room("paul").unread_messages == before + 1).await;
+    let page = engine.open_chat("paul").await.unwrap();
+    assert_eq!(page.messages.last().unwrap().id, closed);
+    // A hit in the transcript leads to the voice message.
+    assert_eq!(engine.shown_id("paul", closed + 2), closed);
+
+    // Without a bot the server transcribes, for this device.
+    let plain = say(vec![("token", "paul")]).await;
+    let page = engine.open_chat("paul").await.unwrap();
+    until("speech recognition is known", || engine.cached_chat("paul").messages.last().is_some_and(|m| m.transcribable)).await;
+    assert!(page.messages.last().unwrap().transcript.is_none());
+    engine.transcribe("paul", plain).await.unwrap();
+    assert!(engine.cached_chat("paul").messages.last().unwrap().transcript.as_ref().unwrap().text.starts_with("Hallo"));
+
+    // Deleted by its author in a one-to-one chat: the bot's text cannot go, so it shows.
+    let own = say(vec![("token", "lena"), ("from", "me"), ("bot", "short")]).await;
+    until("own voice message", || added().iter().any(|m| m.id == own)).await;
+    engine.delete_message("lena", own).await.unwrap();
+    let page = engine.open_chat("lena").await.unwrap();
+    assert!(page.messages.iter().any(|m| m.id == own && m.kind == "deleted"));
+    assert!(page.messages.iter().any(|m| m.id == own + 1 && m.text.contains("Bin gleich da")));
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// docs/calls.md „Anruf im Chat“ and „Nach dem Anruf“.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recorded_call_is_one_card() {
+    let server = serve().await;
+    let dir = std::env::temp_dir().join(format!("talk-demo-test-{}", uuid::Uuid::new_v4().simple()));
+    let account = Account { server: server.clone(), user: "demo".into(), app_password: "demo".into() };
+    let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+    let engine = Engine::new(TalkClient::new(account, Platform::Cli).unwrap(), sink.clone(), Some(dir.clone()));
+    engine.start().await.unwrap();
+    let call = |form: Vec<(&'static str, &'static str)>| {
+        let url = format!("{server}/demo/call");
+        async move { assert!(reqwest::Client::new().post(url).form(&form).send().await.unwrap().status().is_success()) }
+    };
+    let tail = |n: usize| {
+        let mut m = engine.cached_chat("sommerfest").messages;
+        m.split_off(m.len() - n)
+    };
+
+    // Without a recording: a line.
+    call(vec![("token", "sommerfest"), ("record", "0")]).await;
+    let page = engine.open_chat("sommerfest").await.unwrap();
+    let line = page.messages.last().unwrap();
+    assert_eq!((line.kind, line.text.as_str()), ("system", "Anruf · 32 Min. · 3 Personen"));
+    assert!(page.messages.iter().all(|m| m.system_message != "call_started"));
+
+    // A bot posts summary and transcript: one card, and only the recording is private.
+    call(vec![("token", "sommerfest"), ("bot", "1")]).await;
+    until("the card", || tail(1)[0].call.as_ref().is_some_and(|c| c.has_transcript && c.title.contains("Min."))).await;
+    let card = tail(2);
+    assert_eq!(card[0].id, line.id, "the line of the call went into the card");
+    assert!(card[1].call.as_ref().unwrap().summary.starts_with("## Thema"));
+    engine.check_incoming_calls().await;
+    let notices = engine.recording_notices();
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].recording.is_some() && notices[0].texts_posted && notices[0].can_share);
+    assert!(engine.recording_texts(notices[0].id).await.unwrap().transcript.starts_with("Hallo"));
+
+    // Posted for everybody, the recording joins the card. Nothing is posted twice.
+    engine.share_recording(notices[0].id).await.unwrap();
+    assert!(engine.recording_notices().is_empty());
+    until("the recording", || tail(1)[0].call.as_ref().is_some_and(|c| c.recording.is_some())).await;
+    assert_eq!(tail(1)[0].id, card[1].id);
+    // The bot's transcript file and the recording; its summary is not posted again as a file.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(tail(1)[0].call.as_ref().unwrap().own_ids.len(), 2);
+    let texts = engine.call_texts("sommerfest", card[1].id).await.unwrap();
+    assert!(texts.summary.starts_with("## Thema") && texts.transcript.starts_with("Hallo"));
+
+    // Without a bot: all three go together, and silently.
+    call(vec![("token", "lena")]).await;
+    engine.check_incoming_calls().await;
+    engine.open_chat("lena").await.unwrap();
+    let notice = engine.recording_notices().into_iter().find(|n| n.token == "lena").unwrap();
+    assert!(!notice.texts_posted);
+    engine.share_recording(notice.id).await.unwrap();
+    let full = || {
+        let m = engine.cached_chat("lena").messages.pop().unwrap();
+        m.call.is_some_and(|c| c.recording.is_some() && c.has_summary && c.has_transcript && c.own_ids.len() == 3)
+    };
+    until("a whole card", full).await;
+
+    // Kept: nothing more to see, and nothing is posted.
+    call(vec![("token", "paul")]).await;
+    engine.check_incoming_calls().await;
+    let id = engine.recording_notices().into_iter().find(|n| n.token == "paul").unwrap().id;
+    engine.dismiss_recording(id).await.unwrap();
+    assert!(engine.recording_notices().is_empty());
+    assert!(engine.open_chat("paul").await.unwrap().messages.iter().all(|m| m.call.is_none()));
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -101,10 +101,10 @@ pub async fn delete_app_password() -> Response {
     ocs(json!([]))
 }
 
-/// Only call notifications (missed calls), in the shape of the notifications app.
+/// Missed calls and stored recordings, in the shape of the notifications app.
 pub async fn notifications(AxState(app): S) -> Response {
     let st = app.st.lock().unwrap();
-    let list: Vec<Value> = st
+    let mut list: Vec<Value> = st
         .call_notices
         .iter()
         .rev()
@@ -122,7 +122,165 @@ pub async fn notifications(AxState(app): S) -> Response {
             })
         })
         .collect();
+    for n in st.recording_files.iter().rev() {
+        let (Some(f), Some(room)) = (st.files.get(&n.file), st.room(&n.token)) else { continue };
+        let link = |what: &str| format!("/ocs/v2.php/apps/spreed/api/v1/recording/{}/{what}timestamp={}", n.token, n.ts);
+        list.push(json!({
+            "notification_id": n.id,
+            "app": "spreed",
+            "user": st.me,
+            "datetime": iso_utc(n.ts),
+            "object_type": "recording",
+            "object_id": n.token,
+            "subject": "Anrufaufzeichnung jetzt verfügbar",
+            "messageRichParameters": {
+                "call": { "type": "call", "id": room.id.to_string(), "name": st.room_json(room)["displayName"] },
+                "file": { "type": "file", "id": f.id.to_string(), "name": f.name, "path": format!("/{}", f.path) },
+            },
+            "actions": [
+                { "label": "Teilen", "link": link(&format!("share-chat?fileId={}&", f.id)), "type": "POST", "primary": true },
+                { "label": "Verwerfen", "link": link("notification?"), "type": "DELETE", "primary": false },
+            ],
+        }));
+    }
     ocs(json!(list))
+}
+
+pub async fn dismiss_notification(AxState(app): S, Path(id): Path<i64>) -> Response {
+    let mut st = app.st.lock().unwrap();
+    st.call_notices.retain(|n| n.id != id);
+    st.recording_files.retain(|n| n.id != id);
+    ocs(json!([]))
+}
+
+// --- voice messages, calls and their transcripts (docs/transcripts.md, docs/calls.md) ------
+
+const SPOKEN: &str = "Hallo zusammen, wir treffen uns am Donnerstag um zehn Uhr im Hofladen und besprechen das Sommerfest. Bitte bringt eure Listen mit und sagt vorher Bescheid, falls ihr nicht kommen könnt. Danach gehen wir gemeinsam essen.";
+
+pub async fn task_types() -> Response {
+    ocs(json!({ "types": { "core:audio2text": { "name": "Audio transkribieren" } } }))
+}
+
+pub async fn schedule_task(p: Params) -> Response {
+    match p.str("type").as_deref() {
+        Some("core:audio2text") => ocs(json!({ "task": { "id": 1, "status": "STATUS_SCHEDULED" } })),
+        _ => bad_request("type"),
+    }
+}
+
+pub async fn task(Path(id): Path<i64>) -> Response {
+    ocs(json!({ "task": { "id": id, "status": "STATUS_SUCCESSFUL", "output": { "output": SPOKEN } } }))
+}
+
+/// Test hook: a voice message, and what a transcription bot answers. `token`, optionally
+/// `from` (default: the first other member; `me`) and `bot`: `short`, `long` (summary and
+/// text), `fail` or `none` (default).
+pub async fn demo_voice(AxState(app): S, p: Params) -> Response {
+    let mut st = app.st.lock().unwrap();
+    let token = p.str("token").unwrap_or_default();
+    let Some(room) = st.room(&token) else { return not_found() };
+    let me = st.me.clone();
+    let from = match p.str("from").as_deref() {
+        Some("me") => me,
+        Some(from) => from.to_string(),
+        None => room.members.iter().find(|m| m.person != me).map(|m| m.person.clone()).unwrap_or_default(),
+    };
+    let Some(data) = st.files.values().find(|f| f.mime == "audio/mpeg").map(|f| f.data.clone()) else { return not_found() };
+    let name = format!("Sprachnachricht {}.mp3", st.next_file);
+    let file = st.add_file(&name, &format!("Talk/{name}"), data);
+    let mut m = st.new_msg(&from, "{file}".into());
+    m.kind = "voice-message".into();
+    m.params.insert("actor".into(), st.user_param(&from));
+    m.params.insert("file".into(), st.file_param(file));
+    m.file = Some(file);
+    let Some(voice) = st.push_msg(&token, m) else { return not_found() };
+    let mut bot = |text: String, reply_to: i64| {
+        let mut m = st.new_msg(crate::state::BOT, text);
+        m.reply_to = Some(reply_to);
+        st.push_msg(&token, m).unwrap_or_default()
+    };
+    match p.str("bot").as_deref() {
+        Some("short") => _ = bot("📝 Bin gleich da, fangt schon mal an.".into(), voice),
+        Some("long") => {
+            let summary = bot("📝 **Zusammenfassung**\n- Treffen am Donnerstag um 10 Uhr\n- Listen mitbringen\n- Danach Essen".into(), voice);
+            bot(format!("📄 {SPOKEN}"), summary);
+        }
+        Some("fail") => _ = bot("⚠️ Diese Sprachnachricht konnte nicht transkribiert werden.".into(), voice),
+        _ => {}
+    }
+    ocs_status(StatusCode::CREATED, json!({ "id": voice }))
+}
+
+/// Test hook: a call that was recorded by the signed-in user and has ended. `token`,
+/// optionally `seconds` (default 1900), `record=0` (no recording) and `bot=1`: a bot posts
+/// the summary and the transcript for everybody.
+pub async fn demo_call(AxState(app): S, p: Params) -> Response {
+    let mut st = app.st.lock().unwrap();
+    let token = p.str("token").unwrap_or_default();
+    let seconds = p.i64("seconds").unwrap_or(1900).max(1);
+    if st.room(&token).is_none() {
+        return not_found();
+    }
+    let record = p.str("record").as_deref() != Some("0");
+    let mut lines = vec![("call_started", "Du hast einen Anruf begonnen".to_string())];
+    if record {
+        lines.push(("audio_recording_started", "Du hast die Audioaufnahme gestartet".into()));
+        lines.push(("audio_recording_stopped", "Du hast die Audioaufnahme gestoppt".into()));
+    }
+    for (kind, text) in lines {
+        let m = st.system_msg(kind, text);
+        st.push_msg(&token, m);
+    }
+    let clock = format!("{}:{:02}", seconds / 60, seconds % 60);
+    let room = st.room(&token).unwrap();
+    let people: Vec<String> = room.members.iter().take(3).map(|m| m.person.clone()).collect();
+    let mut m = if room.kind == 1 {
+        st.system_msg("call_ended", format!("Anruf beendet (Dauer {clock})"))
+    } else {
+        st.system_msg("call_ended", format!("Anruf mit {{user1}}, {{user2}} und {{user3}} beendet (Dauer {clock})"))
+    };
+    if m.text.contains("{user1}") {
+        for (i, person) in people.iter().enumerate() {
+            m.params.insert(format!("user{}", i + 1), st.user_param(person));
+        }
+    }
+    st.push_msg(&token, m);
+    if !record {
+        return ocs_status(StatusCode::CREATED, json!({}));
+    }
+    let start = chrono::Local::now() - chrono::Duration::seconds(seconds);
+    let base = format!("Recording {}", start.format("%Y-%m-%d %H-%M-%S"));
+    let Some(audio) = st.files.values().find(|f| f.mime == "audio/mpeg").map(|f| f.data.clone()) else { return not_found() };
+    let summary = "## Thema\nPlanung des Sommerfests\n\n## Beschlüsse\n* Treffen am Donnerstag um 10 Uhr\n* Lena bestellt die Getränke\n* Jonas fragt nach dem Anhänger";
+    let files = [
+        (format!("{base}.mp3"), audio.to_vec()),
+        (format!("{base}.md"), format!("{SPOKEN}\n\n{SPOKEN}\n\nDas Transkript wird von KI generiert und kann Fehler enthalten\n").into_bytes()),
+        (format!("{base} - summary.md"), format!("{summary}\n\nDie Zusammenfassung wird von KI generiert und kann Fehler enthalten\n").into_bytes()),
+    ];
+    // Old enough that a decision is carried out at once.
+    let ts = crate::state::now() - p.i64("ago").unwrap_or(120);
+    let mut transcript = 0;
+    for (name, data) in files {
+        let file = st.add_file(&name, &format!("Talk/Recording/{token}/{name}"), std::sync::Arc::new(data));
+        if name == format!("{base}.md") {
+            transcript = file;
+        }
+        let id = 1000 + st.next_file;
+        st.recording_files.push(crate::state::RecordingFile { id, token: token.clone(), file, ts });
+    }
+    if p.str("bot").is_some_and(|b| b != "0") {
+        let text = format!("📞 **Anruf-Zusammenfassung** (Aufnahme vom {})\n\n{summary}\n\n_Volles Transkript: Datei „{base}.md“ (folgt im Chat)._", start.format("%d.%m.%Y, %H:%M"));
+        let m = st.new_msg(crate::state::BOT, text);
+        st.push_msg(&token, m);
+        let me = st.me.clone();
+        let mut m = st.new_msg(&me, "{file}".into());
+        m.params.insert("actor".into(), st.user_param(&me));
+        m.params.insert("file".into(), st.file_param(transcript));
+        m.file = Some(transcript);
+        st.push_msg(&token, m);
+        st.shares.push((format!("/Talk/Recording/{token}/{base}.md"), token.clone()));
+    }
+    ocs_status(StatusCode::CREATED, json!({ "name": base }))
 }
 
 /// Unix seconds as `2026-11-15T20:59:15+00:00`.

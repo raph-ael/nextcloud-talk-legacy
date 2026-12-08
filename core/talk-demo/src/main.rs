@@ -13,6 +13,8 @@
 //!     curl -d status=dnd http://127.0.0.1:8098/demo/status          # "do not disturb"
 //!     curl -d user=lena http://127.0.0.1:8098/demo/agent            # Lena is a KI agent (on=0: no more)
 //!     curl -d token=mira http://127.0.0.1:8098/demo/missed-call     # a missed call
+//!     curl -d token=mira -d bot=long http://127.0.0.1:8098/demo/voice   # a voice message with its transcript
+//!     curl -d token=mira -d bot=1 http://127.0.0.1:8098/demo/call   # a recorded call
 //!     curl -d token=mira -d id=12 -d emoji=👍 http://127.0.0.1:8098/demo/react   # a reaction
 //!
 //! Calls and signaling are out of scope. Unknown endpoints are logged as
@@ -64,6 +66,8 @@ pub fn router(app: App) -> Router {
         .route("/demo/incoming", post(api::demo_incoming))
         .route("/demo/status", post(api::demo_status))
         .route("/demo/agent", post(api::demo_agent))
+        .route("/demo/voice", post(api::demo_voice))
+        .route("/demo/call", post(api::demo_call))
         .route("/demo/missed-call", post(api::demo_missed_call))
         .route("/demo/edit", post(api::demo_edit))
         .route("/demo/delete", post(api::demo_delete))
@@ -84,6 +88,10 @@ pub fn router(app: App) -> Router {
         .route("/ocs/v2.php/core/apppassword", axum::routing::delete(api::delete_app_password))
         .route("/ocs/v2.php/core/autocomplete/get", get(api::autocomplete))
         .route("/ocs/v2.php/apps/notifications/api/v2/notifications", get(api::notifications))
+        .route("/ocs/v2.php/apps/notifications/api/v2/notifications/{id}", axum::routing::delete(api::dismiss_notification))
+        .route("/ocs/v2.php/taskprocessing/tasktypes", get(api::task_types))
+        .route("/ocs/v2.php/taskprocessing/schedule", post(api::schedule_task))
+        .route("/ocs/v2.php/taskprocessing/task/{id}", get(api::task))
         // conversations
         .route(&sp("/v4/room"), get(api::rooms).post(api::create_room))
         .route(&sp("/v4/room/{token}"), get(api::room).put(api::rename_room).delete(api::delete_room))

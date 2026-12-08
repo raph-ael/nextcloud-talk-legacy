@@ -1,90 +1,100 @@
-//! Call recording: starting/stopping (moderators) and the notices afterwards.
+//! Call recording: starting/stopping (moderators) and what comes of it afterwards.
 //!
 //! The recording itself runs on the server (recording backend); the call only shows its
 //! status ([`super::CallView::recording`]). When the file is uploaded, the user who
-//! started the recording gets a notification with "share to chat" / "dismiss" actions
-//! (also for the transcript and the summary). The core turns those into
-//! [`RecordingNotice`]s; the actions are the links the server put into the notification.
+//! started the recording gets a notification, and one each for the transcript and the
+//! summary. The core makes one [`RecordingNotice`] of them, by their file name, and the
+//! user decides once: post it for everybody or keep it. The decision also covers what is
+//! still to come (docs/calls.md „Nach dem Anruf“).
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::CallRecording;
+use super::cards::{FileKind, recorded_at, split_name};
+use super::{CallRecording, CallTexts};
 use crate::engine::{Engine, Event};
 use crate::error::{Error, Result};
+use crate::models::FileAttachment;
 
 /// After a recording of ours ended, look for its notice this often (fallback when
 /// notify_push is missing) …
 const NOTICE_POLL: Duration = Duration::from_secs(30);
 /// … for this long (long recordings take a while to upload).
 const NOTICE_POLL_FOR: Duration = Duration::from_secs(15 * 60);
+/// A bot may post transcript and summary on its own. It gets this long before we do, so
+/// that they are not posted twice.
+const BOT_FIRST_S: i64 = 60;
+/// How long a decision is kept for parts that are still to come.
+const CHOICE_DAYS: i64 = 30;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum RecordingNoticeKind {
-    /// "Aufnahme verfügbar"
-    Recording,
-    /// "Transkript verfügbar"
-    Transcript,
-    /// "Zusammenfassung verfügbar"
-    Summary,
-    /// The recording server could not upload the recording.
-    RecordingFailed,
-    TranscriptFailed,
-    SummaryFailed,
-}
-
-impl RecordingNotice {
-    /// Short German label (CLI, logs).
-    pub fn kind_label(&self) -> &'static str {
-        match self.kind {
-            RecordingNoticeKind::Recording => "Aufnahme",
-            RecordingNoticeKind::Transcript => "Transkript",
-            RecordingNoticeKind::Summary => "Zusammenfassung",
-            RecordingNoticeKind::RecordingFailed => "Upload-Fehler",
-            RecordingNoticeKind::TranscriptFailed => "Transkript-Fehler",
-            RecordingNoticeKind::SummaryFailed => "Zusammenf.-Fehler",
-        }
-    }
-}
-
-impl RecordingNoticeKind {
-    pub fn is_failure(self) -> bool {
-        matches!(self, Self::RecordingFailed | Self::TranscriptFailed | Self::SummaryFailed)
-    }
-}
-
-/// A finished recording (or transcript/summary, or a failure) waiting for the user.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// A finished recording waiting for the user who started it, with its transcript and
+/// summary as far as they are there.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingNotice {
-    /// Notification id: pass it to `share_recording` / `dismiss_recording`.
+    /// Pass it to `share_recording` / `dismiss_recording`. Stays the same when transcript
+    /// and summary join.
     pub id: i64,
     pub token: String,
     pub room_name: String,
-    pub kind: RecordingNoticeKind,
-    /// File name in the user's files (empty for an upload failure).
-    pub file_name: String,
-    /// Unix seconds when it was stored.
+    /// When the recording started, "7.12.2026, 22:15" (may be empty).
+    pub recorded: String,
+    /// Unix seconds when the first part was stored.
     pub timestamp: i64,
-    /// "In Chat teilen" is possible (otherwise only dismiss).
+    /// To listen to it before deciding.
+    pub recording: Option<FileAttachment>,
+    pub has_transcript: bool,
+    pub has_summary: bool,
+    /// Transcript or summary are in the chat already (a bot posted them): only the
+    /// recording is still private.
+    pub texts_posted: bool,
+    /// There is something to post; otherwise only dismiss.
     pub can_share: bool,
+    /// What went wrong ("Transkript fehlgeschlagen"), or empty.
+    pub failure: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Choice {
+    Share,
+    Keep,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Action {
-    method: String,
-    link: String,
+enum What {
+    File(FileKind, FileAttachment),
+    Failed(&'static str),
 }
 
+/// One notification of the server.
 #[derive(Debug, Clone, PartialEq)]
 struct Stored {
-    notice: RecordingNotice,
-    share: Option<Action>,
-    dismiss: Option<Action>,
+    id: i64,
+    token: String,
+    room_name: String,
+    /// The file name without ending; empty for a failed upload.
+    base: String,
+    timestamp: i64,
+    what: What,
+    /// The server's own "share to chat", should ours be refused.
+    share: Option<(String, String)>,
+}
+
+impl Stored {
+    /// What belongs together.
+    fn group(&self) -> (String, String) {
+        let base = if self.base.is_empty() { format!("#{}", self.id) } else { self.base.clone() };
+        (self.token.clone(), base)
+    }
+
+    fn choice_key(&self) -> String {
+        format!("{}/{}", self.token, self.base)
+    }
 }
 
 #[derive(Default)]
@@ -94,13 +104,10 @@ pub(crate) struct Recordings {
     items: Mutex<Option<Vec<Stored>>>,
     /// Poll for notices until then (a recording of ours ended).
     poll_until: Mutex<Option<Instant>>,
-}
-
-fn parse_action(a: &Value) -> Option<Action> {
-    Some(Action {
-        method: a["type"].as_str()?.to_string(),
-        link: a["link"].as_str().filter(|l| !l.is_empty())?.to_string(),
-    })
+    /// What the user decided, with the time, for parts that come later.
+    choices: Mutex<HashMap<String, (Choice, i64)>>,
+    /// Carrying out decisions: one at a time, or a file is posted twice.
+    working: tokio::sync::Mutex<()>,
 }
 
 /// Seconds since the epoch from the `timestamp` query parameter of an action link, which
@@ -108,6 +115,19 @@ fn parse_action(a: &Value) -> Option<Action> {
 fn link_timestamp(link: &str) -> Option<i64> {
     let query = link.split_once('?')?.1;
     query.split('&').find_map(|kv| kv.strip_prefix("timestamp=")?.parse().ok())
+}
+
+fn mime_of(name: &str) -> &'static str {
+    match name.rsplit_once('.').map_or("", |(_, e)| e) {
+        "md" => "text/markdown",
+        "ogg" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "m4a" => "audio/mp4",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        _ => "application/octet-stream",
+    }
 }
 
 fn parse_notices(list: &[Value]) -> Vec<Stored> {
@@ -118,50 +138,43 @@ fn parse_notices(list: &[Value]) -> Vec<Stored> {
             if object_type != "recording" && object_type != "recording_information" {
                 return None;
             }
-            let id = n["notification_id"].as_i64()?;
-            let token = n["object_id"].as_str()?.to_string();
             let params = if n["messageRichParameters"].is_object() {
                 &n["messageRichParameters"]
             } else {
                 &n["subjectRichParameters"]
             };
-            let room_name = params["call"]["name"].as_str().unwrap_or_default().to_string();
-            let file_name = params["file"]["name"].as_str().unwrap_or_default().to_string();
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let file = &params["file"];
+            let name = text(&file["name"]);
             let actions: Vec<&Value> = n["actions"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
-            let share = actions.iter().find(|a| a["primary"] == true).and_then(|a| parse_action(a));
-            let dismiss = actions.iter().find(|a| a["primary"] != true).and_then(|a| parse_action(a));
+            let share = actions.iter().find(|a| a["primary"] == true).map(|a| (text(&a["type"]), text(&a["link"])));
+            let (base, kind) = split_name(&name);
             // The raw subject is not in the API: tell the kinds apart by object type,
             // actions and file name (as the server does in `shareToChat`).
-            let summary = file_name.ends_with(" - summary.md");
-            let markdown = file_name.ends_with(".md");
-            let kind = if object_type == "recording_information" {
-                RecordingNoticeKind::RecordingFailed
-            } else if share.is_none() {
-                if summary { RecordingNoticeKind::SummaryFailed } else { RecordingNoticeKind::TranscriptFailed }
-            } else if summary {
-                RecordingNoticeKind::Summary
-            } else if markdown {
-                RecordingNoticeKind::Transcript
-            } else {
-                RecordingNoticeKind::Recording
-            };
-            let timestamp = share
-                .as_ref()
-                .or(dismiss.as_ref())
-                .and_then(|a| link_timestamp(&a.link))
-                .unwrap_or(0);
-            Some(Stored {
-                notice: RecordingNotice {
-                    id,
-                    token,
-                    room_name,
+            let what = match kind {
+                _ if object_type == "recording_information" => What::Failed("Aufnahme fehlgeschlagen"),
+                FileKind::Summary if share.is_none() => What::Failed("Zusammenfassung fehlgeschlagen"),
+                _ if share.is_none() => What::Failed("Transkript fehlgeschlagen"),
+                kind => What::File(
                     kind,
-                    file_name,
-                    timestamp,
-                    can_share: share.is_some(),
-                },
+                    FileAttachment {
+                        id: text(&file["id"]),
+                        path: text(&file["path"]).trim_start_matches('/').to_string(),
+                        mimetype: mime_of(&name).into(),
+                        link: text(&file["link"]),
+                        name: name.clone(),
+                        ..Default::default()
+                    },
+                ),
+            };
+            Some(Stored {
+                id: n["notification_id"].as_i64()?,
+                token: n["object_id"].as_str()?.to_string(),
+                room_name: text(&params["call"]["name"]),
+                base: base.to_string(),
+                timestamp: actions.iter().find_map(|a| link_timestamp(a["link"].as_str()?)).unwrap_or(0),
+                what,
                 share,
-                dismiss,
             })
         })
         .collect()
@@ -187,6 +200,18 @@ fn recording_error(e: Error) -> Error {
 }
 
 impl Recordings {
+    /// `stored`: what [`Self::store`] returned in an earlier run.
+    pub(crate) fn load(stored: Option<String>) -> Self {
+        let choices = stored.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        Self { choices: Mutex::new(choices), ..Default::default() }
+    }
+
+    fn store(&self, now: i64) -> String {
+        let mut choices = self.choices.lock().unwrap();
+        choices.retain(|_, (_, t)| now - *t < CHOICE_DAYS * 86_400);
+        serde_json::to_string(&*choices).unwrap_or_default()
+    }
+
     /// Replaces the list from a fresh notifications response; `true` if it changed.
     fn update(&self, list: &[Value]) -> bool {
         let new = parse_notices(list);
@@ -198,15 +223,70 @@ impl Recordings {
         true
     }
 
-    fn notices(&self) -> Vec<RecordingNotice> {
-        self.items.lock().unwrap().iter().flatten().map(|s| s.notice.clone()).collect()
+    fn choice(&self, s: &Stored) -> Option<Choice> {
+        self.choices.lock().unwrap().get(&s.choice_key()).map(|(c, _)| *c)
     }
 
-    fn take(&self, id: i64) -> Option<Stored> {
-        let mut items = self.items.lock().unwrap();
-        let items = items.as_mut()?;
-        let i = items.iter().position(|s| s.notice.id == id)?;
-        Some(items.remove(i))
+    /// What the user has decided about and is still there.
+    fn decided(&self) -> Vec<(Stored, Choice)> {
+        let items = self.items.lock().unwrap();
+        items.iter().flatten().filter_map(|s| Some((s.clone(), self.choice(s)?))).collect()
+    }
+
+    /// `posted`: which texts of a recording are in the chat (token, name): transcript, summary.
+    fn notices(&self, posted: impl Fn(&str, &str) -> (bool, bool)) -> Vec<RecordingNotice> {
+        let items = self.items.lock().unwrap();
+        let mut order: Vec<(String, String)> = Vec::new();
+        let mut groups: HashMap<(String, String), Vec<&Stored>> = HashMap::new();
+        for s in items.iter().flatten().filter(|s| self.choice(s).is_none()) {
+            let key = s.group();
+            if !groups.contains_key(&key) {
+                order.push(key.clone());
+            }
+            groups.entry(key).or_default().push(s);
+        }
+        order
+            .into_iter()
+            .filter_map(|key| {
+                let parts = &groups[&key];
+                let first = parts.iter().min_by_key(|s| s.id)?;
+                let (transcript, summary) = posted(&key.0, &key.1);
+                let mut n = RecordingNotice {
+                    id: first.id,
+                    token: first.token.clone(),
+                    room_name: first.room_name.clone(),
+                    recorded: recorded_at(&first.base),
+                    timestamp: first.timestamp,
+                    texts_posted: transcript || summary,
+                    ..Default::default()
+                };
+                for s in parts {
+                    match &s.what {
+                        What::File(FileKind::Recording, f) => n.recording = Some(f.clone()),
+                        What::File(FileKind::Transcript, _) => n.has_transcript = true,
+                        What::File(FileKind::Summary, _) => n.has_summary = true,
+                        What::Failed(text) => n.failure = text.to_string(),
+                    }
+                }
+                n.can_share =
+                    n.recording.is_some() || (n.has_transcript && !transcript) || (n.has_summary && !summary);
+                // Only texts that everybody has already: nothing to decide.
+                (n.can_share || !n.failure.is_empty()).then_some(n)
+            })
+            .collect()
+    }
+
+    /// Everything that belongs to the notice `id`.
+    fn parts(&self, id: i64) -> Vec<Stored> {
+        let items = self.items.lock().unwrap();
+        let Some(group) = items.iter().flatten().find(|s| s.id == id).map(Stored::group) else { return Vec::new() };
+        items.iter().flatten().filter(|s| s.group() == group).cloned().collect()
+    }
+
+    fn remove(&self, id: i64) {
+        if let Some(items) = self.items.lock().unwrap().as_mut() {
+            items.retain(|s| s.id != id);
+        }
     }
 }
 
@@ -253,50 +333,168 @@ impl Engine {
         Ok(())
     }
 
-    /// Finished recordings (and transcripts, summaries, failures) waiting for the user.
-    /// Changes arrive as [`Event::RecordingsChanged`].
+    /// Finished recordings waiting for the user. Changes arrive as
+    /// [`Event::RecordingsChanged`].
     pub fn recording_notices(&self) -> Vec<RecordingNotice> {
-        self.recordings.notices()
+        self.recordings.notices(|token, base| self.cards.posted_texts(token, base))
     }
 
-    /// Posts the file of a notice into its conversation ("In Chat teilen"); the notice
-    /// is removed.
+    /// "Für alle in den Chat stellen": posts the recording now, and transcript and summary
+    /// as soon as it is clear that no bot does it (also those still to come), all without
+    /// notifying anybody.
     pub async fn share_recording(&self, id: i64) -> Result<()> {
-        let item = self.recordings.items.lock().unwrap().iter().flatten().find(|s| s.notice.id == id).cloned();
-        let Some(Stored { share: Some(a), .. }) = item else {
+        let parts = self.recordings.parts(id);
+        if !parts.iter().any(|s| matches!(s.what, What::File(..))) {
             return Err(Error::Call { code: "recording-notice".into(), message: "Nicht mehr verfügbar".into() });
-        };
-        self.client.notification_action(&a.method, &a.link).await?;
-        self.recordings.take(id);
-        self.emit_recordings();
-        Ok(())
-    }
-
-    /// Discards a notice ("Verwerfen"); the file stays in the user's files.
-    pub async fn dismiss_recording(&self, id: i64) -> Result<()> {
-        let Some(item) = self.recordings.take(id) else { return Ok(()) };
-        let r = match &item.dismiss {
-            Some(a) => self.client.notification_action(&a.method, &a.link).await,
-            None => self.client.dismiss_notification(id).await,
-        };
-        if let Err(e) = r {
-            if !matches!(e, Error::NotFound) {
-                self.recordings.items.lock().unwrap().get_or_insert_with(Vec::new).push(item);
-                return Err(e);
+        }
+        {
+            let _one = self.recordings.working.lock().await;
+            for s in parts.iter().filter(|s| matches!(s.what, What::File(FileKind::Recording, _))) {
+                self.post_part(s).await?;
             }
         }
-        self.emit_recordings();
+        self.decide(&parts, Choice::Share);
         Ok(())
     }
 
-    fn emit_recordings(&self) {
-        self.sink.emit(Event::RecordingsChanged { items: self.recordings.notices() });
+    /// "Nur für mich behalten": the notice goes, the files stay with the user.
+    pub async fn dismiss_recording(&self, id: i64) -> Result<()> {
+        let parts = self.recordings.parts(id);
+        // A failure has no file to wait for.
+        for s in parts.iter().filter(|s| matches!(s.what, What::Failed(_))) {
+            self.drop_notice(s.id).await?;
+        }
+        self.decide(&parts, Choice::Keep);
+        Ok(())
+    }
+
+    /// Summary and transcript of a recording that is still private.
+    pub async fn recording_texts(&self, id: i64) -> Result<CallTexts> {
+        let mut texts = CallTexts::default();
+        for s in self.recordings.parts(id) {
+            match &s.what {
+                What::File(FileKind::Transcript, f) => texts.transcript = self.text_file(f).await?,
+                What::File(FileKind::Summary, f) => texts.summary = self.text_file(f).await?,
+                _ => {}
+            }
+        }
+        Ok(texts)
+    }
+
+    fn decide(&self, parts: &[Stored], choice: Choice) {
+        let now = now();
+        for s in parts.iter().filter(|s| !s.base.is_empty()) {
+            self.recordings.choices.lock().unwrap().insert(s.choice_key(), (choice, now));
+        }
+        self.cache.set_meta("recording_choices", self.recordings.store(now));
+        self.emit_recordings();
+        self.carry_out_choices();
+    }
+
+    /// Posts one file unless it is in the chat already, then drops its notification.
+    async fn post_part(&self, s: &Stored) -> Result<()> {
+        let What::File(kind, f) = &s.what else { return self.drop_notice(s.id).await };
+        if *kind != FileKind::Recording {
+            // A bot may have written the text itself, without the file.
+            let (transcript, summary) = self.cards.posted_texts(&s.token, &s.base);
+            if if *kind == FileKind::Summary { summary } else { transcript } {
+                return self.drop_notice(s.id).await;
+            }
+        }
+        let path = format!("/{}", f.path);
+        if !self.guard(self.client.is_shared_to_room(&path, &s.token).await)? {
+            match self.guard(self.client.share_recording(&s.token, &path, f.mimetype.starts_with("video/")).await) {
+                // Refused: Talk's own way notifies, but works.
+                Err(Error::Http { status, message }) if (400..500).contains(&status) => {
+                    tracing::warn!(status, "quiet share refused: {message}");
+                    // It may have been posted in this very moment.
+                    if !self.guard(self.client.is_shared_to_room(&path, &s.token).await)? {
+                        let Some((method, link)) = &s.share else { return Err(Error::Http { status, message }) };
+                        self.guard(self.client.notification_action(method, link).await)?;
+                    }
+                }
+                r => r?,
+            }
+        }
+        self.drop_notice(s.id).await
+    }
+
+    async fn drop_notice(&self, id: i64) -> Result<()> {
+        match self.client.dismiss_notification(id).await {
+            Ok(()) | Err(Error::NotFound) => {
+                self.recordings.remove(id);
+                Ok(())
+            }
+            Err(e) => self.guard(Err(e)),
+        }
+    }
+
+    /// Applies what the user decided to everything that is there, in the background.
+    /// What fails is tried again with the next notifications.
+    fn carry_out_choices(&self) {
+        if self.recordings.decided().is_empty() {
+            return;
+        }
+        let Some(rt) = self.runtime.get().cloned().or_else(|| tokio::runtime::Handle::try_current().ok()) else { return };
+        let weak = self.weak_self();
+        rt.spawn(async move {
+            let mut tried = HashSet::new();
+            loop {
+                let Some(e) = weak.upgrade() else { return };
+                let mut wait = None;
+                {
+                    let _one = e.recordings.working.lock().await;
+                    for (s, choice) in e.recordings.decided() {
+                        if tried.contains(&s.id) {
+                            continue;
+                        }
+                        let due = s.timestamp + BOT_FIRST_S - now();
+                        let text = matches!(s.what, What::File(FileKind::Transcript | FileKind::Summary, _));
+                        if choice == Choice::Share && text && due > 0 {
+                            let due = due.min(BOT_FIRST_S);
+                            wait = Some(wait.map_or(due, |w: i64| w.min(due)));
+                            continue;
+                        }
+                        tried.insert(s.id);
+                        let r = match choice {
+                            Choice::Share => {
+                                if text {
+                                    // What a bot posted counts only once we know of it.
+                                    e.catch_up(&s.token).await;
+                                }
+                                e.post_part(&s).await
+                            }
+                            Choice::Keep => e.drop_notice(s.id).await,
+                        };
+                        if let Err(err) = r {
+                            tracing::warn!(id = s.id, "recording notice: {err}");
+                        }
+                    }
+                }
+                drop(e);
+                let Some(wait) = wait else { return };
+                tokio::time::sleep(Duration::from_secs(wait as u64)).await;
+            }
+        });
+    }
+
+    pub(crate) fn emit_recordings(&self) {
+        self.sink.emit(Event::RecordingsChanged { items: self.recording_notices() });
+    }
+
+    /// A card of this chat changed: it may hold what a notice still calls private.
+    pub(crate) fn recordings_posted(&self, token: &str) {
+        let waiting = self.recordings.items.lock().unwrap().iter().flatten().any(|s| s.token == token);
+        if waiting {
+            self.emit_recordings();
+        }
     }
 
     /// Updates the notices from a notifications response (see `check_incoming_calls`).
     pub(crate) fn update_recording_notices(&self, list: &[Value]) {
         if self.recordings.update(list) {
             self.emit_recordings();
+            self.carry_out_choices();
         }
     }
 
@@ -326,6 +524,10 @@ impl Engine {
     }
 }
 
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,36 +554,57 @@ mod tests {
         })
     }
 
+    fn with_id(id: i64, mut v: Value) -> Value {
+        v["notification_id"] = id.into();
+        v
+    }
+
+    const BASE: &str = "Recording 2026-11-11 09-05-00";
+
     #[test]
-    fn parses_recording_notices() {
-        let list = vec![
+    fn one_notice_per_recording() {
+        let r = Recordings::default();
+        r.update(&[
             json!({"app":"spreed","object_type":"call","object_id":"tok","notification_id":1}),
-            stored("Recording 2026-11-11.ogg", "recording", true),
-            stored("Recording 2026-11-11.md", "recording", true),
-            stored("Recording 2026-11-11 - summary.md", "recording", true),
-            stored("Recording 2026-11-11.md", "recording", false),
-            json!({"notification_id": 43, "app": "spreed", "object_type": "recording_information", "object_id": "tok",
+            with_id(12, stored(&format!("{BASE} - summary.md"), "recording", true)),
+            with_id(11, stored(&format!("{BASE}.md"), "recording", true)),
+            with_id(10, stored(&format!("{BASE}.ogg"), "recording", true)),
+            with_id(20, stored("Recording 2026-11-11 10-00-00.webm", "recording", true)),
+            json!({"notification_id": 30, "app": "spreed", "object_type": "recording_information", "object_id": "tok",
                    "messageRichParameters": {"call": {"name": "Team"}}, "actions": []}),
-        ];
-        let n = parse_notices(&list);
-        let kinds: Vec<_> = n.iter().map(|s| s.notice.kind).collect();
-        assert_eq!(
-            kinds,
-            [
-                RecordingNoticeKind::Recording,
-                RecordingNoticeKind::Transcript,
-                RecordingNoticeKind::Summary,
-                RecordingNoticeKind::TranscriptFailed,
-                RecordingNoticeKind::RecordingFailed,
-            ]
-        );
-        let r = &n[0];
-        assert_eq!((r.notice.id, r.notice.token.as_str(), r.notice.room_name.as_str()), (42, "tok", "Team"));
-        assert_eq!(r.notice.timestamp, 1_700_000_000);
-        assert!(r.notice.can_share);
-        assert_eq!(r.share.as_ref().unwrap().method, "POST");
-        assert_eq!(r.dismiss.as_ref().unwrap().method, "DELETE");
-        assert!(!n[4].notice.can_share && n[4].dismiss.is_none());
+        ]);
+        let n = r.notices(|_, _| (false, false));
+        assert_eq!(n.iter().map(|n| n.id).collect::<Vec<_>>(), [10, 20, 30]);
+        assert!(n[0].has_transcript && n[0].has_summary && n[0].can_share && !n[0].texts_posted);
+        assert_eq!((n[0].recorded.as_str(), n[0].room_name.as_str(), n[0].timestamp), ("11.11.2026, 09:05", "Team", 1_700_000_000));
+        assert_eq!(n[0].recording.as_ref().unwrap().mimetype, "audio/ogg");
+        assert_eq!(n[1].recording.as_ref().unwrap().mimetype, "video/webm");
+        assert_eq!((n[2].failure.as_str(), n[2].can_share), ("Aufnahme fehlgeschlagen", false));
+        assert_eq!(r.parts(10).len(), 3);
+        assert!(r.notices(|_, _| (true, true))[0].texts_posted);
+    }
+
+    #[test]
+    fn texts_that_are_in_the_chat_need_no_decision() {
+        let r = Recordings::default();
+        r.update(&[stored(&format!("{BASE}.md"), "recording", true)]);
+        assert_eq!(r.notices(|_, _| (false, false)).len(), 1);
+        assert!(r.notices(|_, _| (true, false)).is_empty());
+        // A failed transcript is told once.
+        r.update(&[stored(&format!("{BASE}.md"), "recording", false)]);
+        assert_eq!(r.notices(|_, _| (false, false))[0].failure, "Transkript fehlgeschlagen");
+    }
+
+    #[test]
+    fn a_decision_covers_what_is_still_to_come() {
+        let r = Recordings::default();
+        r.choices.lock().unwrap().insert(format!("tok/{BASE}"), (Choice::Share, 1000));
+        // Also after a restart.
+        let r = Recordings::load(Some(r.store(1000)));
+        r.update(&[stored(&format!("{BASE} - summary.md"), "recording", true)]);
+        assert!(r.notices(|_, _| (false, false)).is_empty());
+        assert_eq!(r.decided()[0].1, Choice::Share);
+        assert_eq!(r.store(1000 + 40 * 86_400), "{}");
     }
 
     #[test]

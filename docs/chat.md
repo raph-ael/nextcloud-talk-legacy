@@ -92,7 +92,7 @@ Sie ist reine Deko: nicht anklickbar und für Screenreader verborgen.
 **Zahl und Platz werden aus den geladenen Nachrichten abgeleitet**, nicht hochgezählt:
 - „Zählt“ heißt: `id > unreadFrom`, nicht von einem selbst, keine Systemnachricht.
 - **Platz:** über der ersten geladenen Nachricht, die zählt. Gibt es (noch) keine, gibt es (noch) keine Linie.
-- **Zahl:** `max(unreadBase, Anzahl der geladenen Nachrichten, die zählen)`.
+- **Zahl:** die Anzahl der geladenen Nachrichten, die zählen. Solange das Ende des Chats noch nicht geladen ist (erste Seite unterwegs, Fenster in der Vergangenheit): `max(unreadBase, diese Anzahl)`. `unreadBase` kann Transkripte mitzählen, die inzwischen bei ihrer Sprachnachricht stehen.
 
 So stimmt die Zahl auch, wenn:
 - die Chatliste beim Klick noch den alten Stand hatte (die Nachricht kam vor weniger als ein paar Sekunden, `unreadMessages` war noch 0),
@@ -110,7 +110,7 @@ So stimmt die Zahl auch, wenn:
 
 Beim nächsten Öffnen ist alles gelesen, also gibt es keine Linie mehr.
 
-**Sprachnachrichten** zählen ganz normal mit. Einen eigenen „nicht angehört“-Punkt gibt es nicht.
+**Sprachnachrichten** zählen ganz normal mit, ihre Transkripte nicht (`docs/transcripts.md`). Einen eigenen „nicht angehört“-Punkt gibt es nicht.
 
 **Barrierefreiheit:**
 - Der Text wird vorgelesen.

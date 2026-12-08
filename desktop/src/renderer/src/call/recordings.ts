@@ -66,8 +66,3 @@ export async function noticeAction(id: number, share: boolean): Promise<string |
     emit()
   }
 }
-
-export function isFailure(n: RecordingNotice): boolean {
-  return n.kind.endsWith('Failed')
-}
-

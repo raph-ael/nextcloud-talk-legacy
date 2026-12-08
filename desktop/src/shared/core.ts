@@ -159,7 +159,7 @@ export interface MessageView {
   author: string
   timestamp: number
   text: string
-  kind: 'text' | 'system' | 'deleted'
+  kind: 'text' | 'system' | 'deleted' | 'call'
   systemMessage: string
   referenceId: string
   isOwn: boolean
@@ -189,6 +189,41 @@ export interface MessageView {
   mentions: MentionView[]
   /** A foreign message that mentions the user (their name or everybody). */
   mentionsMe: boolean
+  /** For voice messages: their text, once there is one (docs/transcripts.md). */
+  transcript?: TranscriptView | null
+  /** A voice message without a text that the server could transcribe (`transcribe`). */
+  transcribable?: boolean
+  /** For `kind: 'call'`. */
+  call?: CallCard | null
+}
+
+export interface TranscriptView {
+  text: string
+  /** Markdown; empty for short messages. */
+  summary: string
+  /** Why there is no text; empty otherwise. */
+  failure: string
+}
+
+/** What was recorded in a call and posted to the chat (docs/calls.md „Anruf im Chat“). */
+export interface CallCard {
+  /** „Anruf · 32 Min. · 4 Personen“, or „Anruf“. */
+  title: string
+  /** „7.12.2026, 22:15“, may be empty. */
+  recorded: string
+  /** Markdown. Empty: ask `callTexts` when `hasSummary`. */
+  summary: string
+  hasSummary: boolean
+  hasTranscript: boolean
+  recording?: FileAttachment | null
+  /** The user's own messages in the card: deleting them takes them back. */
+  ownIds: number[]
+}
+
+export interface CallTexts {
+  /** Markdown. */
+  summary: string
+  transcript: string
 }
 
 /** One person's reaction, for the "who reacted" list. */
@@ -545,45 +580,33 @@ export interface CallView {
 
 export type CallRecording = 'off' | 'startingAudio' | 'startingVideo' | 'audio' | 'video' | 'failed'
 
-export type RecordingNoticeKind =
-  | 'recording'
-  | 'transcript'
-  | 'summary'
-  | 'recordingFailed'
-  | 'transcriptFailed'
-  | 'summaryFailed'
-
-/** A finished recording (or transcript, summary, failure) waiting for the user. */
+/**
+ * A finished recording waiting for the user who started it, with its transcript and summary
+ * as far as they are there (docs/calls.md „Nach dem Anruf“).
+ */
 export interface RecordingNotice {
-  /** Pass to `shareRecording` / `dismissRecording`. */
+  /** Pass to `shareRecording` / `dismissRecording` / `recordingTexts`. */
   id: number
   token: string
   roomName: string
-  kind: RecordingNoticeKind
-  /** In the user's files; empty for an upload failure. */
-  fileName: string
+  /** „7.12.2026, 22:15“, may be empty. */
+  recorded: string
   /** Unix seconds. */
   timestamp: number
-  /** „In Chat teilen“ is possible (otherwise only dismiss). */
+  recording?: FileAttachment | null
+  hasTranscript: boolean
+  hasSummary: boolean
+  /** Transcript or summary are in the chat already: only the recording is still private. */
+  textsPosted: boolean
+  /** There is something to post (otherwise only dismiss). */
   canShare: boolean
+  /** „Transkript fehlgeschlagen“, or empty. */
+  failure: string
 }
 
-/** „Aufnahme verfügbar“ etc.: banner and system notification of a notice. */
+/** In the chat list and in the system notification. */
 export function recordingNoticeTitle(n: RecordingNotice): string {
-  switch (n.kind) {
-    case 'recording':
-      return 'Aufnahme verfügbar'
-    case 'transcript':
-      return 'Transkript verfügbar'
-    case 'summary':
-      return 'Zusammenfassung verfügbar'
-    case 'recordingFailed':
-      return 'Aufnahme konnte nicht gespeichert werden'
-    case 'transcriptFailed':
-      return 'Transkript fehlgeschlagen'
-    case 'summaryFailed':
-      return 'Zusammenfassung fehlgeschlagen'
-  }
+  return n.canShare ? 'Aufnahme bereit' : n.failure || 'Aufnahme bereit'
 }
 
 export interface IceServerConfig {
@@ -815,6 +838,10 @@ export interface TalkApi {
   existingDirect(userId: string): Promise<string | null>
   /** Deletes a message for everybody. Resolves to a German error text to show, or `null`. */
   deleteMessage(token: string, messageId: number): Promise<string | null>
+  /** Lets the server turn a voice message into text, for this device only; error text or `null`. */
+  transcribe(token: string, messageId: number): Promise<string | null>
+  /** Summary and transcript of a call in the chat. */
+  callTexts(token: string, messageId: number): Promise<CallTexts>
   /** Who reacted: own first, then newest first. */
   reactions(token: string, messageId: number): Promise<ReactionView[]>
 
@@ -962,9 +989,11 @@ export interface TalkApi {
   /** Answer to `call.recordingConsentPending`. */
   consentToRecording(): Promise<void>
   recordingNotices(): Promise<RecordingNotice[]>
-  /** Posts the file into its conversation; the notice goes away. */
+  /** Summary and transcript of a recording that is still private. */
+  recordingTexts(id: number): Promise<CallTexts>
+  /** Posts recording, transcript and summary for everybody, silently; the notice goes away. */
   shareRecording(id: number): Promise<void>
-  /** Removes the notice (the file stays in the user's files). */
+  /** Removes the notice (the files stay with the user). */
   dismissRecording(id: number): Promise<void>
   /** Avatar by Nextcloud user id; `account`: another than the shown one (call, account menu). */
   userAvatarUrl(userId: string, account?: string): string

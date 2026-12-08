@@ -393,6 +393,8 @@ pub enum MessageKind {
     Text,
     System,
     Deleted,
+    /// A recorded call, see `MessageView.call`.
+    Call,
 }
 
 /// One person's reaction, for the "who reacted" list.
@@ -764,6 +766,22 @@ pub struct MessageView {
     pub mentions: Vec<MentionView>,
     /// Somebody else mentions the user here (their name or everybody).
     pub mentions_me: bool,
+    /// For voice messages: their text, once there is one (docs/transcripts.md).
+    pub transcript: Option<TranscriptView>,
+    /// A voice message without a text that the server could transcribe (`transcribe`).
+    pub transcribable: bool,
+    /// For kind `Call`.
+    pub call: Option<call::CallCard>,
+}
+
+/// The transcript of a voice message.
+#[derive(uniffi::Record, Clone)]
+pub struct TranscriptView {
+    pub text: String,
+    /// Markdown; empty for short messages.
+    pub summary: String,
+    /// Why there is no text; empty otherwise.
+    pub failure: String,
 }
 
 /// A mention the user picked from the suggestions: `@{label}` in the text stands for it.
@@ -848,6 +866,7 @@ impl From<core::MessageView> for MessageView {
             kind: match m.kind {
                 "system" => MessageKind::System,
                 "deleted" => MessageKind::Deleted,
+                "call" => MessageKind::Call,
                 _ => MessageKind::Text,
             },
             system_message: m.system_message,
@@ -873,6 +892,9 @@ impl From<core::MessageView> for MessageView {
             edit_until: m.edit_until,
             mentions: m.mentions.into_iter().map(Into::into).collect(),
             mentions_me: m.mentions_me,
+            transcript: m.transcript.map(|t| TranscriptView { text: t.text, summary: t.summary, failure: t.failure }),
+            transcribable: m.transcribable,
+            call: m.call.map(Into::into),
         }
     }
 }
@@ -1369,6 +1391,12 @@ impl TalkSession {
             .await
             .err()
             .map(|e| core::message_error_text(core::MessageOp::Edit, &e))
+    }
+
+    /// "Transkribieren": lets the server turn a voice message into text, for this device
+    /// only. Returns a short German error text to show, or `None` on success.
+    pub async fn transcribe(&self, token: String, message_id: i64) -> Option<String> {
+        self.engine.transcribe(&token, message_id).await.err().map(|e| core::transcribe_error_text(&e))
     }
 
     /// Deletes a message for everybody. Returns a short German error text to show, or

@@ -102,7 +102,7 @@ impl Notices {
     /// Conversations as the server sent them. `all`: they are the complete list, so every
     /// other conversation is gone. `own`: the message is the user's own. `quiet`: the
     /// user's status is "do not disturb" (only important conversations announce).
-    pub(crate) fn server(&mut self, rooms: &[Room], all: bool, own: impl Fn(&ChatMessage) -> bool, quiet: bool) -> Scan {
+    pub(crate) fn server(&mut self, rooms: &[Room], all: bool, own: impl Fn(&ChatMessage) -> bool, attached: impl Fn(&ChatMessage) -> bool, quiet: bool) -> Scan {
         let mut scan = Scan { since_start: self.first, ..Scan::default() };
         for room in rooms {
             let now = Mark { stamp: stamp(room), unread: room.unread_messages };
@@ -115,7 +115,8 @@ impl Notices {
             let last = room.last_message.as_ref();
             // A system message ("X joined") moves the stamp without anything to read:
             // then only a risen count says that a message came with it.
-            let readable = last.is_none_or(|m| !m.is_system()) || before.is_none_or(|b| now.unread > b.unread);
+            // So does the transcript of a voice message (`attached`).
+            let readable = last.is_none_or(|m| !m.is_system() && !attached(m)) || before.is_none_or(|b| now.unread > b.unread);
             let announce = self.baseline
                 && newer
                 && counts(room)
@@ -206,7 +207,7 @@ mod tests {
     fn started(rooms: &[Room]) -> Notices {
         let mut n = Notices::load(None, rooms);
         // The first list of the run, unchanged.
-        assert_eq!(n.server(rooms, true, own, false).notify, Vec::<String>::new());
+        assert_eq!(n.server(rooms, true, own, |_| false, false).notify, Vec::<String>::new());
         n
     }
 
@@ -214,28 +215,28 @@ mod tests {
     fn a_newer_message_from_somebody_else_announces_once() {
         let mut n = started(&[room("a", 1, Some((10, "bob")), 0)]);
         let next = [room("a", 1, Some((11, "bob")), 1)];
-        let scan = n.server(&next, false, own, false);
+        let scan = n.server(&next, false, own, |_| false, false);
         assert_eq!(scan.notify, ["a"]);
         assert!(scan.dirty && !scan.since_start);
         // The same list again (every poll) says nothing new.
-        assert_eq!(n.server(&next, false, own, false), Scan::default());
+        assert_eq!(n.server(&next, false, own, |_| false, false), Scan::default());
         // Own messages, and counts that rise without a message ("mark as unread"), never do.
-        assert!(n.server(&[room("a", 1, Some((12, "me")), 0)], false, own, false).notify.is_empty());
-        assert!(n.server(&[room("a", 1, Some((12, "me")), 1)], false, own, false).notify.is_empty());
+        assert!(n.server(&[room("a", 1, Some((12, "me")), 0)], false, own, |_| false, false).notify.is_empty());
+        assert!(n.server(&[room("a", 1, Some((12, "me")), 1)], false, own, |_| false, false).notify.is_empty());
     }
 
     #[test]
     fn read_elsewhere_then_new_ones_still_announce() {
         let mut n = started(&[room("a", 1, Some((10, "bob")), 5)]);
         // Between two polls: read on the phone, then two new messages. The count fell.
-        assert_eq!(n.server(&[room("a", 1, Some((12, "bob")), 2)], false, own, false).notify, ["a"]);
+        assert_eq!(n.server(&[room("a", 1, Some((12, "bob")), 2)], false, own, |_| false, false).notify, ["a"]);
     }
 
     #[test]
     fn a_new_conversation_announces_its_first_message() {
         let mut n = started(&[room("a", 1, Some((10, "bob")), 0)]);
         let list = [room("a", 1, Some((10, "bob")), 0), room("neu", 1, Some((20, "carla")), 1)];
-        assert_eq!(n.server(&list, true, own, false).notify, ["neu"]);
+        assert_eq!(n.server(&list, true, own, |_| false, false).notify, ["neu"]);
     }
 
     #[test]
@@ -243,19 +244,19 @@ mod tests {
         // Fresh account: no cache, no marks. Everything unread is old news.
         let mut fresh = Notices::load(None, &[]);
         let list = [room("a", 1, Some((10, "bob")), 3), room("g", 2, Some((7, "bob")), 9)];
-        let scan = fresh.server(&list, true, own, false);
+        let scan = fresh.server(&list, true, own, |_| false, false);
         assert!(scan.notify.is_empty() && scan.since_start && scan.dirty);
         let stored = fresh.store();
 
         // Next run: the stored marks are the starting point, the first list is `since_start`.
         let mut again = Notices::load(Some(stored), &[]);
-        let scan = again.server(&[room("a", 1, Some((14, "bob")), 4), list[1].clone()], true, own, false);
+        let scan = again.server(&[room("a", 1, Some((14, "bob")), 4), list[1].clone()], true, own, |_| false, false);
         assert_eq!((scan.notify.as_slice(), scan.since_start), (&["a".to_string()][..], true));
-        assert!(!again.server(&[room("a", 1, Some((15, "bob")), 5)], false, own, false).since_start);
+        assert!(!again.server(&[room("a", 1, Some((15, "bob")), 5)], false, own, |_| false, false).since_start);
 
         // First run of this version: the cached list of the last run stands in for marks.
         let mut upgraded = Notices::load(None, &list);
-        assert_eq!(upgraded.server(&[room("a", 1, Some((11, "bob")), 4)], false, own, false).notify, ["a"]);
+        assert_eq!(upgraded.server(&[room("a", 1, Some((11, "bob")), 4)], false, own, |_| false, false).notify, ["a"]);
     }
 
     #[test]
@@ -281,17 +282,17 @@ mod tests {
         };
         // A group is at "Nur Erwähnungen" by default: only a mention counts.
         let mut n = started(&before);
-        assert_eq!(n.server(&after(), true, own, false).notify, ["eins", "wichtig"]);
+        assert_eq!(n.server(&after(), true, own, |_| false, false).notify, ["eins", "wichtig"]);
         let mut mentioned = after();
         mentioned[1].unread_mention = true;
         mentioned[1].last_message.as_mut().unwrap().id = 3;
-        assert_eq!(n.server(&mentioned, true, own, false).notify, ["gruppe"]);
+        assert_eq!(n.server(&mentioned, true, own, |_| false, false).notify, ["gruppe"]);
 
         // "Do not disturb": only the conversation marked as important. What was held back
         // is not announced later either.
         let mut quiet = started(&before);
-        assert_eq!(quiet.server(&after(), true, own, true).notify, ["wichtig"]);
-        assert!(quiet.server(&after(), true, own, false).notify.is_empty());
+        assert_eq!(quiet.server(&after(), true, own, |_| false, true).notify, ["wichtig"]);
+        assert!(quiet.server(&after(), true, own, |_| false, false).notify.is_empty());
     }
 
     #[test]
@@ -299,11 +300,11 @@ mod tests {
         let mut n = started(&[room("g", 1, Some((10, "bob")), 2)]);
         let mut joined = room("g", 1, Some((11, "bob")), 2);
         joined.last_message.as_mut().unwrap().system_message = "user_added".into();
-        assert!(n.server(std::slice::from_ref(&joined), false, own, false).notify.is_empty());
+        assert!(n.server(std::slice::from_ref(&joined), false, own, |_| false, false).notify.is_empty());
         // With a message before it the count rose: announce.
         let mut left = room("g", 1, Some((13, "bob")), 3);
         left.last_message.as_mut().unwrap().system_message = "user_removed".into();
-        assert_eq!(n.server(&[left], false, own, false).notify, ["g"]);
+        assert_eq!(n.server(&[left], false, own, |_| false, false).notify, ["g"]);
     }
 
     /// The notification may be older than this process (a push while the app was closed).
@@ -311,14 +312,14 @@ mod tests {
     fn clears_what_an_earlier_run_left_unread() {
         // Last run: one unread message, stored.
         let mut last = started(&[room("a", 1, Some((1, "bob")), 0)]);
-        last.server(&[room("a", 1, Some((2, "bob")), 1)], false, own, false);
+        last.server(&[room("a", 1, Some((2, "bob")), 1)], false, own, |_| false, false);
         let stored = last.store();
 
         // Read elsewhere while the app was closed: the first list of the new run clears it.
         let mut next = Notices::load(Some(stored.clone()), &[]);
-        assert_eq!(next.server(&[room("a", 1, Some((2, "bob")), 0)], true, own, false).cleared, ["a"]);
+        assert_eq!(next.server(&[room("a", 1, Some((2, "bob")), 0)], true, own, |_| false, false).cleared, ["a"]);
         // ... once.
-        assert!(next.server(&[room("a", 1, Some((2, "bob")), 0)], true, own, false).cleared.is_empty());
+        assert!(next.server(&[room("a", 1, Some((2, "bob")), 0)], true, own, |_| false, false).cleared.is_empty());
 
         // "Antworten" in the notification started the app and the answer went out before
         // the first list came: reading or answering here always clears.
@@ -333,7 +334,7 @@ mod tests {
         let before = [room("a", 1, Some((1, "bob")), 0), room("b", 1, Some((1, "bob")), 0), room("c", 1, Some((1, "bob")), 0)];
         let mut n = started(&before);
         let news: Vec<Room> = before.iter().map(|r| room(&r.token, 1, Some((2, "bob")), 1)).collect();
-        assert_eq!(n.server(&news, true, own, false).notify.len(), 3);
+        assert_eq!(n.server(&news, true, own, |_| false, false).notify.len(), 3);
 
         // Read here: cleared at once, and only once (unless the user did it again).
         let read = room("a", 1, Some((2, "bob")), 0);
@@ -341,7 +342,7 @@ mod tests {
         assert!(n.local(&read, false).cleared.is_empty());
         assert_eq!(n.local(&read, true).cleared, ["a"]);
         // Read elsewhere: the next list says so. Left: gone from the complete list.
-        let scan = n.server(&[room("b", 1, Some((2, "bob")), 0)], true, own, false);
+        let scan = n.server(&[room("b", 1, Some((2, "bob")), 0)], true, own, |_| false, false);
         let mut cleared = scan.cleared.clone();
         cleared.sort();
         assert_eq!(cleared, ["b", "c"]);
@@ -349,6 +350,6 @@ mod tests {
         let mut open = room("b", 1, Some((3, "bob")), 0);
         assert!(n.local(&open, false).cleared.is_empty());
         open.unread_messages = 1;
-        assert_eq!(n.server(&[open], false, own, false).notify, ["b"]);
+        assert_eq!(n.server(&[open], false, own, |_| false, false).notify, ["b"]);
     }
 }

@@ -59,6 +59,9 @@ pub enum PushMessage {
     Call { token: String, notification_id: i64, subject: String },
     /// A Talk chat notification (message, mention).
     Chat { token: String, notification_id: i64, subject: String },
+    /// A recording, its transcript or its summary was stored, or that failed: one quiet
+    /// entry per conversation, whatever `subject` says (docs/notifications.md).
+    Recording { token: String, notification_id: i64, subject: String },
     /// Notifications were removed (read, answered elsewhere): stop showing / ringing.
     Delete { notification_ids: Vec<i64> },
     DeleteAll,
@@ -153,6 +156,12 @@ fn classify(p: Plain) -> PushMessage {
     };
     match (p.app.as_str(), p.kind.as_str()) {
         ("spreed", "call") => PushMessage::Call {
+            token,
+            notification_id: p.nid,
+            subject: p.subject,
+        },
+        // `recording` and, when something failed, `recording_information`.
+        ("spreed", kind) if kind.starts_with("recording") => PushMessage::Recording {
             token,
             notification_id: p.nid,
             subject: p.subject,
@@ -566,6 +575,10 @@ impl crate::Engine {
             }
             PushMessage::Delete { .. } | PushMessage::DeleteAll => {
                 self.calls.recheck_ring();
+                false
+            }
+            PushMessage::Recording { .. } => {
+                self.check_incoming_calls().await;
                 false
             }
             // A message or a reaction: fetch the chat now, so it is there when the user

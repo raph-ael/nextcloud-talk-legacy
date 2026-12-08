@@ -37,6 +37,7 @@ import {
   type MessageNotice,
   type CoreEvent,
   type PendingMessage,
+  type CallTexts,
   type RecordingNotice,
   type MentionPick,
   type ReplyPreview,
@@ -91,6 +92,8 @@ interface NativeSession {
   mentionCandidates(token: string, query: string, limit: number): Promise<unknown>
   existingDirect(userId: string): string | null
   deleteMessage(token: string, messageId: number): Promise<string | null>
+  transcribe(token: string, messageId: number): Promise<string | null>
+  callTexts(token: string, messageId: number): Promise<CallTexts>
   reactions(token: string, messageId: number): Promise<unknown>
   folders(): unknown
   folderSettings(): unknown
@@ -177,6 +180,7 @@ interface NativeSession {
   stopRecording(): Promise<void>
   consentToRecording(): void
   recordingNotices(): RecordingNotice[]
+  recordingTexts(id: number): Promise<CallTexts>
   shareRecording(id: number): Promise<void>
   dismissRecording(id: number): Promise<void>
   userAvatar(userId: string, dark: boolean): Promise<{ data: Buffer; contentType: string }>
@@ -1155,7 +1159,7 @@ function notifyMissedCall(rt: Runtime, m: { token: string; roomName: string; cal
   notify(rt, { title: 'Verpasster Anruf', body: m.isGroup ? `${m.callerName || 'Gruppenanruf'} · ${m.roomName}` : `von ${m.roomName}` }, m.token)
 }
 
-/** A recording, transcript or summary is ready while the app runs: a quiet notification. */
+/** A recording is ready while the app runs: one quiet notification. */
 function notifyRecordings(rt: Runtime, items: RecordingNotice[]): void {
   // The core sends no first (empty) list, so "the first event is old" does not hold;
   // the server timestamp decides (a minute of slack for clock skew).
@@ -1163,7 +1167,7 @@ function notifyRecordings(rt: Runtime, items: RecordingNotice[]): void {
   items.forEach((i) => rt.knownNotices.add(i.id))
   if (!Notification.isSupported()) return
   for (const i of fresh) {
-    notify(rt, { title: recordingNoticeTitle(i), body: i.fileName ? `${i.roomName} · ${i.fileName}` : i.roomName, silent: true }, i.token)
+    notify(rt, { title: recordingNoticeTitle(i), body: i.roomName, silent: true }, i.token)
   }
 }
 
@@ -1655,6 +1659,10 @@ function registerIpc(): void {
   handle('talk:deleteMessage', (r, token: string, messageId: number) =>
     r ? r.session.deleteMessage(token, messageId) : NOT_SIGNED_IN,
   )
+  handle('talk:transcribe', (r, token: string, messageId: number) =>
+    r ? r.session.transcribe(token, messageId) : NOT_SIGNED_IN,
+  )
+  handle('talk:callTexts', (r, token: string, messageId: number) => need(r).session.callTexts(token, messageId))
   handle('talk:setReaction', (r, token: string, messageId: number, emoji: string | null) =>
     r ? r.session.setReaction(token, messageId, emoji) : NOT_SIGNED_IN,
   )
@@ -1798,6 +1806,7 @@ function registerIpc(): void {
   ipcMain.handle('talk:stopRecording', () => callRuntime().session.stopRecording())
   ipcMain.handle('talk:consentToRecording', () => callOwner?.session.consentToRecording())
   handle('talk:recordingNotices', (r) => r?.session.recordingNotices() ?? [])
+  handle('talk:recordingTexts', (r, id: number) => need(r).session.recordingTexts(id))
   handle('talk:shareRecording', (r, id: number) => need(r).session.shareRecording(id))
   handle('talk:dismissRecording', (r, id: number) => need(r).session.dismissRecording(id))
   ipcMain.on('talk:mediaReady', (e) => {

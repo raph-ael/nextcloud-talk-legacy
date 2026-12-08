@@ -206,15 +206,20 @@ pub async fn share(AxState(app): S, p: Params) -> Response {
     let (caption, params) = st.mentions(st.room(&token), &caption);
     let mut m = st.new_msg(&me, if caption.is_empty() { "{file}".into() } else { caption });
     m.params = params;
-    if meta["messageType"] == "voice-message" {
-        m.kind = "voice-message".into();
+    if let Some(kind @ ("voice-message" | "record-audio" | "record-video")) = meta["messageType"].as_str() {
+        m.kind = kind.into();
     }
+    m.silent = meta["silent"] == true;
     m.params.insert("actor".into(), st.user_param(&me));
     m.params.insert("file".into(), st.file_param(file_id));
     m.file = Some(file_id);
     m.reference_id = p.str("referenceId").unwrap_or_default();
     m.reply_to = meta["replyTo"].as_i64();
     st.push_msg(&token, m);
+    // Like Talk: refused, but posted all the same.
+    if st.shares.contains(&(path.clone(), token.clone())) {
+        return ocs_status(StatusCode::FORBIDDEN, json!([]));
+    }
     st.shares.push((path.clone(), token.clone()));
     ocs(json!({ "id": file_id.to_string(), "share_type": 10, "share_with": token, "path": path }))
 }

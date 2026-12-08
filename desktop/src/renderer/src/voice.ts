@@ -5,7 +5,7 @@
 // focus, the chat changes or one hour is reached; Esc cancels.
 
 import { useSyncExternalStore } from 'react'
-import { VOICE_MAX_MS, type AudioInfo, type VoiceDraft } from '@shared/core'
+import { VOICE_MAX_MS, type AudioInfo, type FileAttachment, type VoiceDraft } from '@shared/core'
 import workletUrl from './voice-worklet.js?url'
 import { accountId, getState, showQueued, toReply, type UiMessage } from './store'
 import { openMicrophone } from './call/devices'
@@ -401,6 +401,11 @@ export function messageSource(m: UiMessage): Source {
     messageId: m.id,
     resolve: () => (local ? Promise.resolve(local) : fetchCached(a.path, a.size)),
   }
+}
+
+/** A file that is not a message of its own (the recording of a call). */
+export function fileSource(a: FileAttachment): Source {
+  return { key: `${accountId()}:file:${a.id}`, resolve: () => fetchCached(a.path, a.size) }
 }
 
 export function draftSource(d: VoiceDraft): Source {

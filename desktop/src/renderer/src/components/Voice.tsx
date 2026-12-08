@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import type { AudioInfo, VoiceDraft } from '@shared/core'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import type { AudioInfo, FileAttachment, TranscriptView, VoiceDraft } from '@shared/core'
 import type { UiMessage } from '../store'
+import { Markdown } from './Markdown'
 import {
   audioInfoFor,
   bars,
   clock,
   cycleRate,
   draftSource,
+  fileSource,
   maxMinutesLeft,
   messageSource,
   seek,
@@ -170,12 +172,12 @@ function VoicePlayer({
 }
 
 /** Voice message (or any audio file) inside a bubble; `meta` goes to the end of its footer. */
-export function VoiceMessage({ msg, meta }: { msg: UiMessage; meta?: ReactNode }) {
+export function VoiceMessage({ msg, meta, transcribing }: { msg: UiMessage; meta?: ReactNode; transcribing?: boolean }) {
   const a = msg.attachment!
   const src = messageSource(msg)
   const uploading = msg.status === 'sending' && (msg.progress ?? -1) >= 0 && (msg.progress ?? 0) < 1
   return (
-    <div className="voice-msg">
+    <div className={`voice-msg${msg.transcript || transcribing ? ' with-text' : ''}`}>
       {!a.voiceMessage && <div className="voice-name ellipsis">{a.name}</div>}
       <VoicePlayer
         src={src}
@@ -184,6 +186,51 @@ export function VoiceMessage({ msg, meta }: { msg: UiMessage; meta?: ReactNode }
         upload={uploading ? msg.progress! : undefined}
         meta={meta}
       />
+      {msg.transcript ? (
+        <Transcript t={msg.transcript} />
+      ) : (
+        transcribing && <div className="transcript muted">Wird transkribiert …</div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * What was said (docs/transcripts.md): short texts whole, long ones as their summary or the
+ * first three lines. A click shows everything.
+ */
+function Transcript({ t }: { t: TranscriptView }) {
+  const [open, setOpen] = useState(false)
+  const [cut, setCut] = useState(false)
+  const text = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = text.current
+    if (el && !open) setCut(el.scrollHeight > el.clientHeight + 1)
+  }, [t.text, open])
+  if (!t.text && !t.summary) return t.failure ? <div className="transcript failed">{t.failure}</div> : null
+  const more = !!t.text && (!!t.summary || cut)
+  return (
+    <div className="transcript">
+      {t.summary && <Markdown text={t.summary} />}
+      {t.text && (open || !t.summary) && (
+        <div ref={text} className={`transcript-text${open ? '' : ' short'}`}>
+          {t.text}
+        </div>
+      )}
+      {more && (
+        <button className="transcript-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Weniger' : 'Ganzer Text'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The recording of a call: only fetched to be played, except when it is small. */
+export function FilePlayer({ file }: { file: FileAttachment }) {
+  return (
+    <div className="voice-msg file-player">
+      <VoicePlayer src={fileSource(file)} size={file.size} auto={false} />
     </div>
   )
 }

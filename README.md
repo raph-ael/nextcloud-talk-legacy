@@ -220,6 +220,7 @@ website/       wolkenfunk.org
   [Anhänge](docs/attachments.md) ·
   [Teilen](docs/sharing.md) ·
   [Anrufe](docs/calls.md) ·
+  [Transkripte](docs/transcripts.md) ·
   [Benachrichtigungen](docs/notifications.md) ·
   [Verbindungsanzeige](docs/connection.md) ·
   [Mehrere Konten](docs/accounts.md) ·

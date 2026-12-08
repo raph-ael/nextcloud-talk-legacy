@@ -64,6 +64,8 @@ enum Op {
         has_more: bool,
     },
     ReadStatus { token: String, last_common_read: i64 },
+    /// Links between voice messages and their transcripts (`crate::transcripts`).
+    Transcripts { token: String, put: Vec<(i64, String)>, gone: Vec<i64> },
     Clear,
     Flush(tokio::sync::oneshot::Sender<()>),
 }
@@ -261,6 +263,19 @@ impl Cache {
         });
     }
 
+    /// All stored transcript links: (token, JSON of the entry).
+    pub fn transcripts(&self) -> Vec<(String, String)> {
+        self.read(|c| {
+            let mut st = c.prepare("SELECT token, json FROM transcripts")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })
+    }
+
+    pub fn put_transcripts(&self, token: &str, put: Vec<(i64, String)>, gone: Vec<i64>) {
+        self.send(Op::Transcripts { token: token.to_string(), put, gone });
+    }
+
     /// Forgets everything (sign-out).
     pub fn clear(&self) {
         self.send(Op::Clear);
@@ -369,6 +384,13 @@ fn open_db(file: &Path) -> rusqlite::Result<Connection> {
         )?;
         c.pragma_update(None, "user_version", SCHEMA)?;
     }
+    // Not part of `SCHEMA`: an existing cache keeps its messages.
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS transcripts (
+             token TEXT NOT NULL, id INTEGER NOT NULL, json TEXT NOT NULL,
+             PRIMARY KEY (token, id)
+         ) WITHOUT ROWID;",
+    )?;
     // Fails loudly on a corrupt file instead of on the first real query.
     c.query_row("SELECT count(*) FROM chats", [], |_| Ok(()))?;
     Ok(c)
@@ -462,6 +484,7 @@ fn apply(conn: &mut Connection, op: Op) -> rusqlite::Result<()> {
                 };
                 for t in gone {
                     tx.execute("DELETE FROM rooms WHERE token = ?1", [&t])?;
+                    tx.execute("DELETE FROM transcripts WHERE token = ?1", [&t])?;
                     delete_chat(&tx, &t)?;
                 }
             }
@@ -543,8 +566,16 @@ fn apply(conn: &mut Connection, op: Op) -> rusqlite::Result<()> {
                 params![token, last_common_read],
             )?;
         }
+        Op::Transcripts { token, put, gone } => {
+            for id in gone {
+                tx.execute("DELETE FROM transcripts WHERE token = ?1 AND id = ?2", params![token, id])?;
+            }
+            for (id, json) in put {
+                tx.execute("INSERT OR REPLACE INTO transcripts (token, id, json) VALUES (?1, ?2, ?3)", params![token, id, json])?;
+            }
+        }
         Op::Clear => {
-            tx.execute_batch("DELETE FROM meta; DELETE FROM rooms; DELETE FROM messages; DELETE FROM chats;")?;
+            tx.execute_batch("DELETE FROM transcripts; DELETE FROM meta; DELETE FROM rooms; DELETE FROM messages; DELETE FROM chats;")?;
         }
     }
     tx.commit()

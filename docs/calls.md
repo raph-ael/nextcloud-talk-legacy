@@ -144,9 +144,11 @@ Klingeln funktioniert auch ohne `setMediaEngine`. Annehmen ohne MediaEngine ende
 | `startRecording(video)` | Aufnahme starten (nur bei `canRecord`), Fehler mit lesbarer `message` |
 | `stopRecording()` | Aufnahme beenden |
 | `consentToRecording()` | Antwort auf `recordingConsentPending`: Zustimmung, der Kern tritt dann bei |
-| `recordingNotices()` | wartende Hinweise „Aufnahme verfügbar“ (Änderungen: `RecordingsChanged`) |
-| `shareRecording(id)` | „In Chat teilen“ |
-| `dismissRecording(id)` | „Verwerfen“ (die Datei bleibt in den Dateien) |
+| `recordingNotices()` | eigene Aufnahmen, über die noch nicht entschieden ist (Änderungen: `RecordingsChanged`) |
+| `recordingTexts(id)` | Zusammenfassung und Transkript einer solchen Aufnahme |
+| `callTexts(token, messageId)` | dasselbe für eine Anruf-Karte im Chat |
+| `shareRecording(id)` | „Für alle in den Chat stellen“: Aufnahme, Transkript und Zusammenfassung, still |
+| `dismissRecording(id)` | „Nur für mich behalten“ (die Dateien bleiben) |
 
 ## Aufnahme
 
@@ -178,18 +180,41 @@ unsichtbar bei. Der Kern zeigt nur den Stand an und startet bzw. stoppt die Aufn
   - Video zeichnet die Talk-Weboberfläche auf (Avatare, Bildschirmfreigaben aus dem Web).
 - **Zustimmung** (`recordingConsentPending`): Dialog „Dieser Anruf kann aufgezeichnet werden“ mit [Abbrechen] → `hangUp()` und [Zustimmen und beitreten] → `consentToRecording()`. Er erscheint auch nach „Annehmen“ (iOS: nach dem Annehmen über CallKit in der App).
 
-**Nach dem Anruf:**
-- Wer die Aufnahme gestartet hat, bekommt sie in seinen Dateien und einen Hinweis.
+### Nach dem Anruf
+Wer die Aufnahme gestartet hat, bekommt sie in seine Dateien. Andere sehen sie erst, wenn sie im Chat steht. Der Server meldet Aufnahme, Transkript und Zusammenfassung einzeln, der Kern macht daraus **einen** Hinweis je Aufnahme.
+
+**Oberfläche:**
+- **Chatliste:** kein Block über der Liste. In der Zeile des Chats steht vor der Vorschau „Aufnahme bereit · “ in der Akzentfarbe, in der kompakten Ansicht ein Punkt. Ist nur etwas fehlgeschlagen, steht dort `failure`.
+- **Chat:** oben unter der Kopfzeile eine Karte je Aufnahme, zuerst nur die neueste, darunter „N weitere Aufnahmen“.
+  - Titel: „Aufnahme vom ‹`recorded`›“
+  - Darunter „Nur du siehst sie.“ Bei `textsPosted`: „Die Aufnahme siehst nur du. Der Text steht schon im Chat.“ Dahinter `failure`, wenn es eines gibt.
+  - Player. Ein Video öffnet in Nextcloud („Video ansehen“).
+  - „Transkript“ (bzw. „Zusammenfassung“) öffnet die Seite des Anrufs mit `recordingTexts(id)`.
+  - **[Für alle in den Chat stellen]** → `shareRecording(id)`
+  - **[Nur für mich behalten]** → `dismissRecording(id)`, danach der Hinweis „Die Aufnahme bleibt in deinen Nextcloud-Dateien, im Talk-Ordner unter „Recording“.“
+  - Ohne `canShare`: nur `failure` und [OK] → `dismissRecording(id)`.
+- **Systembenachrichtigung:** eine leise je Aufnahme, „Aufnahme bereit“ mit dem Namen des Chats. Am Handy kommt sie per Push (`docs/notifications.md`).
+
+**Was der Kern tut:**
 - `RecordingsChanged { items }` liefert immer die ganze Liste, `recordingNotices()` den aktuellen Stand.
-  - Das erste Event nach dem Start ist der Ausgangsstand und kommt immer, auch leer. Dafür keine Systembenachrichtigung zeigen (der Banner aber schon).
-  - Ids, die später dazukommen, sind neu: dann die Systembenachrichtigung.
-- `RecordingNotice`: `{ id, token, roomName, kind, fileName, timestamp, canShare }`
-  - `kind`: `recording` | `transcript` | `summary` | `recordingFailed` | `transcriptFailed` | `summaryFailed`
-- Banner in der Gesprächsliste und im Chat des Gesprächs:
-  - „Aufnahme verfügbar · ‹Datei›“ (bzw. Transkript, Zusammenfassung) mit [In Chat teilen] (nur bei `canShare`) und [Verwerfen].
-  - Fehler mit [OK] → `dismissRecording`.
-- Läuft die App, zusätzlich eine leise Systembenachrichtigung.
-- Der Kern holt die Hinweise beim Start, bei jeder notify_push-Benachrichtigung und nach einer eigenen Aufnahme 15 min lang alle 30 s.
+  - Das erste Event nach dem Start ist der Ausgangsstand und kommt immer, auch leer. Dafür keine Systembenachrichtigung zeigen.
+  - Ids, die später dazukommen, sind neu. Die `id` bleibt gleich, wenn Transkript und Zusammenfassung dazukommen.
+- `RecordingNotice`: `{ id, token, roomName, recorded, timestamp, recording, hasTranscript, hasSummary, textsPosted, canShare, failure }`
+- Geteilt wird still, also ohne Push. Was schon im Chat steht, wird nicht noch einmal geteilt.
+- Die Entscheidung gilt auch für Teile, die erst später fertig werden (30 Tage lang, auch nach einem Neustart).
+- Transkript und Zusammenfassung stellt der Kern frühestens 60 s nach ihrer Meldung in den Chat. So kommt ihm ein Bot zuvor, der das selbst tut.
+- Der Kern holt die Hinweise beim Start, bei jeder notify_push-Benachrichtigung, bei einem Push der Art `Recording` und nach einer eigenen Aufnahme 15 min lang alle 30 s.
+
+### Anruf im Chat
+- **Zeile:** Ein beendeter Anruf ist eine Systemzeile „Anruf · 32 Min. · 4 Personen“. Die Meldungen über Beginn und Aufnahme stehen nur da, solange der Anruf läuft.
+- **Karte** (`kind == "call"`, `MessageView.call`): Was von einer Aufnahme im Chat steht, ist eine Karte, egal ob ein Mensch die Dateien geteilt oder ein Bot die Zusammenfassung geschrieben hat. Die Zeile direkt darüber geht in ihr auf.
+  - In der Mitte, höchstens 380 breit, ohne Namen und Bild des Absenders.
+  - `title`, darunter `recorded`, die ersten Zeilen der Zusammenfassung (nach unten ausgeblendet), Player oder „Video ansehen“, „Transkript“.
+  - Ist `summary` leer und `hasSummary` gesetzt, holt die Plattform den Text mit `callTexts(token, id)`.
+  - Antippen der Zusammenfassung oder von „Transkript“ öffnet die Seite des Anrufs: Player, Zusammenfassung, Transkript, je mit „Kopieren“.
+- **Menü der Karte:** kein Antworten, Reagieren oder Bearbeiten. „Löschen“ nur, wenn `ownIds` nicht leer ist und `canChat` gilt. Es löscht alle `ownIds` mit `deleteMessage`. Rückfrage „Aus dem Chat löschen?“, „Was du von diesem Anruf in den Chat gestellt hast, wird für alle gelöscht. Die Dateien bleiben in deiner Nextcloud.“
+- **Zusammen gehören** Nachrichten mit demselben Dateinamen (`Recording ‹Datum› ‹Uhrzeit›`) mit höchstens einer Stunde Abstand. Was später geteilt wird, bekommt eine eigene Karte am Ende des Chats.
+- **Für andere Bots:** Eine Zusammenfassung als Text gehört zur Karte, wenn ihre `referenceId` `call-summary:‹Dateiname ohne Endung›` ist. Eine Überschrift mit 📞 im ersten Absatz fällt auf der Karte weg. Auch hier gilt: mit `silent: true` senden.
 
 ## Video
 

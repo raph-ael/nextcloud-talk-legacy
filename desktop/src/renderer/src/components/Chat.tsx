@@ -37,7 +37,8 @@ import { ConnectingSpinner } from './Sidebar'
 import { react, reactable, ReactionBar, ReactionPills, ReactionPopover, WhoReacted } from './Reactions'
 import { CallButton } from '../call/CallScreen'
 import { toast } from '../call/store'
-import { RecordingBanners } from '../call/RecordingBanners'
+import { RecordingCards } from '../call/RecordingCards'
+import { CallCard } from './CallCard'
 
 /** Floating „Zum Ende springen“ (docs/chat.md); always mounted so it can fade in and out. */
 function JumpButton({ shown, unread, onJump }: { shown: boolean; unread: number; onJump: () => void }) {
@@ -157,10 +158,13 @@ function canEdit(room: RoomView, m: UiMessage): boolean {
   return !m.status && m.editable && room.canChat && (m.editUntil == null || Date.now() / 1000 < m.editUntil)
 }
 function canDelete(room: RoomView, m: UiMessage): boolean {
+  // A recorded call: what the user posted of it.
+  if (m.call) return room.canChat && m.call.ownIds.length > 0
   return !m.status && m.deletable && (m.isOwn ? room.canChat : room.canDeleteOthers)
 }
 
 function deleteText(m: UiMessage): string {
+  if (m.call) return 'Was du von diesem Anruf in den Chat gestellt hast, wird für alle gelöscht. Die Dateien bleiben in deiner Nextcloud.'
   const first = m.isOwn
     ? 'Sie wird für alle im Chat gelöscht.'
     : `Die Nachricht von ${m.author} wird für alle im Chat gelöscht.`
@@ -212,6 +216,8 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
     toggle: HTMLElement | null
     full: boolean
   } | null>(null)
+  /** Voice messages the server is turning into text right now. */
+  const [transcribing, setTranscribing] = useState<number[]>([])
   const [whoReacted, setWhoReacted] = useState<number | null>(null)
   const [dropping, setDropping] = useState(false)
   const addFiles = useRef<((files: File[]) => void) | null>(null)
@@ -254,13 +260,14 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
 
   // The line goes above the first foreign, non-system message after the snapshot, but only
   // once the snapshot itself is loaded (or the whole history): else it would sit too low.
-  // Number and place come from what is loaded (robust against a list that was behind and
-  // messages arriving twice): at least the room's number when opening.
+  // Number and place come from what is loaded: the room's number when opening may be behind,
+  // or still count transcripts that now stand with their voice message. It only helps while
+  // the end of the chat is not loaded.
   const counting = unreadLine ? messages.filter((m) => countsAsUnread(m, unreadLine.from)) : []
   const lineCovered =
     !!unreadLine && (!chat?.hasMore || messages.some((m) => !m.status && m.id <= unreadLine.from))
   const lineAt = lineCovered ? counting[0]?.id : undefined
-  const unreadCount = Math.max(unreadLine?.base ?? 0, counting.length)
+  const unreadCount = inWindow || chat?.loading ? Math.max(unreadLine?.base ?? 0, counting.length) : counting.length
 
   useEffect(() => setReplyTo(null), [room.token])
 
@@ -303,9 +310,20 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
 
   async function confirmDelete(m: UiMessage) {
     setDeleteBusy(true)
-    const error = await window.talk.deleteMessage(room.token, m.id).catch(() => 'Nachricht nicht gelöscht')
+    let error: string | null = null
+    for (const id of m.call ? m.call.ownIds : [m.id]) {
+      error = await window.talk.deleteMessage(room.token, id).catch(() => 'Nachricht nicht gelöscht')
+      if (error) break
+    }
     setDeleteBusy(false)
     setDeleting(null)
+    if (error) toast(error)
+  }
+
+  async function transcribe(m: UiMessage) {
+    setTranscribing((ids) => [...ids, m.id])
+    const error = await window.talk.transcribe(m.token, m.id).catch(() => 'Keine Verbindung')
+    setTranscribing((ids) => ids.filter((id) => id !== m.id))
     if (error) toast(error)
   }
 
@@ -608,7 +626,7 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
       return items
     }
     if (m.kind === 'deleted') return items
-    if (!room.readOnly) items.push({ label: 'Antworten', onSelect: () => reply(m) })
+    if (!room.readOnly && !m.call) items.push({ label: 'Antworten', onSelect: () => reply(m) })
     if (canEdit(room, m)) items.push({ label: 'Bearbeiten', onSelect: () => void startEdit(m) })
     if (link) items.push({ label: 'Link kopieren', onSelect: () => void navigator.clipboard.writeText(link) })
     if (selection) items.push({ label: 'Auswahl kopieren', onSelect: () => void navigator.clipboard.writeText(selection) })
@@ -620,9 +638,12 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
         onSelect: () => void navigator.clipboard.writeText(`${locationName(place)}\n${locationLink(place)}`),
       })
       items.push({ label: 'Im Browser öffnen', onSelect: () => window.open(locationLink(place), '_blank') })
-    } else if (m.text && !selection) {
+    } else if (m.text && !selection && !m.call) {
       items.push({ label: 'Text kopieren', onSelect: () => void navigator.clipboard.writeText(m.text) })
     }
+    const said = m.transcript?.text
+    if (said && !selection) items.push({ label: 'Transkript kopieren', onSelect: () => void navigator.clipboard.writeText(said) })
+    if (m.transcribable && !transcribing.includes(m.id)) items.push({ label: 'Transkribieren', onSelect: () => void transcribe(m) })
     if (m.attachment?.link) {
       if (isImageAttachment(m.attachment)) items.push({ label: 'Bild öffnen', onSelect: () => setViewer(m) })
       items.push({ label: 'Im Browser öffnen', onSelect: () => window.open(m.attachment!.link, '_blank') })
@@ -682,7 +703,7 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
           <CallButton room={room} />
         </div>
       </header>
-      <RecordingBanners token={room.token} />
+      <RecordingCards key={room.token} token={room.token} />
 
       <div className="timeline-wrap">
         <div className="timeline" ref={scroller} onScroll={onScroll}>
@@ -710,6 +731,7 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
                 onJump={jumpTo}
                 onMention={openMention}
                 marks={marks}
+                transcribing={transcribing.includes(m.id)}
               />
             ))}
             {chat?.loading && <div className="spinner" />}
@@ -773,7 +795,7 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
       )}
       {deleting && (
         <ConfirmDialog
-          title="Nachricht löschen?"
+          title={deleting.call ? 'Aus dem Chat löschen?' : 'Nachricht löschen?'}
           text={deleteText(deleting)}
           confirm="Löschen"
           danger
@@ -821,10 +843,11 @@ interface RowProps {
   onMention: (m: MentionView) => void
   /** Search words to mark in text and caption. */
   marks: Marks
+  transcribing: boolean
 }
 
 function continues(a: UiMessage | undefined, b: UiMessage | undefined): boolean {
-  if (!a || !b || a.kind === 'system' || b.kind === 'system') return false
+  if (!a || !b || a.kind === 'system' || b.kind === 'system' || a.call || b.call) return false
   return (
     a.actorId === b.actorId &&
     a.actorType === b.actorType &&
@@ -852,6 +875,7 @@ const MessageRow = memo(function MessageRow({
   onJump,
   onMention,
   marks,
+  transcribing,
 }: RowProps) {
   // docs/mentions.md „In der Nachricht“: in the text and the caption, also while it waits.
   const mentions = useMemo<BubbleMentions | null>(
@@ -876,6 +900,28 @@ const MessageRow = memo(function MessageRow({
         {day}
         <div className="system-msg" data-ts={msg.timestamp} title={fullTime(msg.timestamp)}>
           {msg.text}
+        </div>
+      </>
+    )
+  }
+
+  if (msg.call) {
+    return (
+      <>
+        {line}
+        {day}
+        <div className="call-row" data-ts={msg.timestamp}>
+          <div
+            className="bubble call-card"
+            data-id={msg.id}
+            title={fullTime(msg.timestamp)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              onMenu(msg, e.clientX, e.clientY, { link: null, selection: selectionIn(e.currentTarget) })
+            }}
+          >
+            <CallCard msg={msg} />
+          </div>
         </div>
       </>
     )
@@ -1026,7 +1072,7 @@ const MessageRow = memo(function MessageRow({
                 {attachment &&
                   !image &&
                   (isAudioAttachment(msg) ? (
-                    <VoiceMessage msg={msg} meta={metaInVoice ? meta : undefined} />
+                    <VoiceMessage msg={msg} transcribing={transcribing} meta={metaInVoice ? meta : undefined} />
                   ) : (
                     <FileRow msg={msg} />
                   ))}

@@ -9,6 +9,7 @@
 //! - `cache`: SQLite cache of rooms and messages, avatar/preview files
 //! - [`mentions`]: who can be mentioned, the server's notation for it
 //! - [`search`]: full-text index of the whole history, filled in the background
+//! - [`transcripts`]: transcripts shown with their voice message, calls bundled in the chat
 //! - [`voice`]: voice messages (MP3 recording, drafts, downloads, waveforms)
 //! - [`call`]: audio calls over the HPB (signaling, call state machine; media via [`MediaEngine`])
 //!
@@ -38,12 +39,13 @@ mod push_l10n;
 pub mod search;
 #[cfg(test)]
 pub(crate) mod testing;
+pub mod transcripts;
 pub mod voice;
 
 pub use accounts::{AccountIdentity, BadgeView, account_key, resolve_account, revoke_app_password, server_key};
 pub use call::{
-    CallDirection, CallParticipant, CallRecording, CallScreen, CallState, CallView, EndReason, IceCandidate, MediaEngine,
-    RecordingNotice, RecordingNoticeKind,
+    CallCard, CallDirection, CallParticipant, CallTexts, CallRecording, CallScreen, CallState, CallView, EndReason, IceCandidate, MediaEngine,
+    RecordingNotice,
     MediaReport, PeerKind, PeerState, SdpType,
 };
 pub use client::{
@@ -64,6 +66,7 @@ pub use notices::MessageNotice;
 pub use push::{ChatPushParts, PushMessage, PushRegistration};
 pub use outbox::{OutboxIdle, PendingMessage, PendingState, SendError};
 pub use search::{SearchHit, SearchResults, SearchStatus, SnippetPart};
+pub use transcripts::{TranscriptView, transcribe_error_text};
 pub use voice::{AudioInfo, RecordingStatus, VoiceDraft, VoiceRecorder};
 pub use login::{LoginFlow, normalize_server};
 pub use models::{ChatMessage, ConversationTag, FileAttachment, GeoLocation, IceServer, LoginCredentials, Participant, Reaction, Reactions, Room, RoomType, SignalingSettings};
