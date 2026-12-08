@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -294,7 +295,12 @@ fun RoomListScreen(
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = listState,
+                // The last row scrolls up over the button „Neue Nachricht“ (56 dp, 16 dp around it).
+                contentPadding = PaddingValues(bottom = if (!searching && sections.isNotEmpty()) 88.dp else 0.dp),
+            ) {
                 for (section in sections) {
                     // „Favoriten“, „Chats“, „Archiviert“: plain titles, nothing collapses.
                     if (section.title.isNotEmpty()) {
@@ -526,6 +532,7 @@ internal fun Badge(text: String, color: Color, top: Dp = 2.dp, label: String? = 
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+        // Without a number it stays a circle: an empty text would grow with the font.
+        if (text.isNotEmpty()) Text(text, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
     }
 }
