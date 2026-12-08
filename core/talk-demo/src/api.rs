@@ -441,6 +441,47 @@ pub async fn demo_status(AxState(app): S, p: Params) -> Response {
     ocs(json!({ "status": status }))
 }
 
+pub async fn heartbeat(AxState(app): S, p: Params) -> Response {
+    let status = p.str("status").unwrap_or_default();
+    if status != "online" && status != "away" {
+        return bad_request("status");
+    }
+    let mut st = app.st.lock().unwrap();
+    st.heartbeats.push(status.clone());
+    if !matches!(st.status.as_str(), "online" | "offline") {
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    st.status = status;
+    status_json(&mut st)
+}
+
+pub async fn predefined_statuses() -> Response {
+    ocs(json!([
+        { "id": "meeting", "icon": "📅", "message": "In einer Besprechung", "clearAt": { "type": "period", "time": 3600 } },
+        { "id": "commuting", "icon": "🚌", "message": "Pendelt", "clearAt": { "type": "period", "time": 1800 } },
+        { "id": "be-right-back", "icon": "⏳", "message": "Bin gleich zurück", "clearAt": { "type": "period", "time": 900 } },
+        { "id": "remote-work", "icon": "🏡", "message": "Arbeitet aus der Ferne", "clearAt": { "type": "end-of", "time": "day" } },
+        { "id": "sick-leave", "icon": "🤒", "message": "Krankgeschrieben", "clearAt": { "type": "end-of", "time": "day" } },
+        { "id": "vacationing", "icon": "🌴", "message": "Im Urlaub", "clearAt": null },
+    ]))
+}
+
+/// Test hook: the heartbeats so far.
+pub async fn demo_heartbeats(AxState(app): S) -> Response {
+    ocs(json!(app.st.lock().unwrap().heartbeats))
+}
+
+/// Test hook: status of another person. `user`, `status`, optionally `icon` and `message`.
+pub async fn demo_person(AxState(app): S, p: Params) -> Response {
+    let (user, status) = (p.str("user").unwrap_or_default(), p.str("status").unwrap_or_default());
+    let mut st = app.st.lock().unwrap();
+    if st.person(&user).is_none() || !STATUSES.contains(&status.as_str()) {
+        return bad_request("user or status");
+    }
+    st.statuses.insert(user, (status, p.str("icon"), p.str("message")));
+    ocs(json!([]))
+}
+
 /// Test hook: a person sets or clears the status emoji 🤖, as a KI agent does. `user`,
 /// optionally `on=0`. Like on a real server the chat list tells it with the next full fetch.
 pub async fn demo_agent(AxState(app): S, p: Params) -> Response {
@@ -486,7 +527,18 @@ pub async fn autocomplete(AxState(app): S, p: Params) -> Response {
         .iter()
         .filter(|x| x.id != st.me && (x.name.to_lowercase().contains(&q) || x.id.contains(&q)))
         .take(limit)
-        .map(|x| json!({ "id": x.id, "label": x.name, "icon": "icon-user", "source": "users", "subline": "", "status": [], "shareWithDisplayNameUnique": x.id }))
+        .map(|x| {
+            let (status, icon, message) = st.status_of(&x.id);
+            let full = if st.statuses.contains_key(&x.id) {
+                json!({ "status": status, "message": message, "icon": icon, "clearAt": null })
+            } else {
+                json!([])
+            };
+            json!({
+                "id": x.id, "label": x.name, "icon": "icon-user", "source": "users", "subline": message.unwrap_or_default(),
+                "status": full, "shareWithDisplayNameUnique": x.id,
+            })
+        })
         .collect();
     ocs(Value::Array(hits))
 }
@@ -496,10 +548,12 @@ pub async fn autocomplete(AxState(app): S, p: Params) -> Response {
 pub async fn rooms(AxState(app): S, p: Params) -> Response {
     let st = app.st.lock().unwrap();
     let since = p.i64("modifiedSince").unwrap_or(0);
+    // Like Talk: with the status every one-to-one comes along.
+    let status = p.bool("includeStatus").unwrap_or(false);
     let mut list: Vec<&Room> = st
         .rooms
         .iter()
-        .filter(|r| r.is_member(&st.me) && (since == 0 || r.modified >= since))
+        .filter(|r| r.is_member(&st.me) && (since == 0 || r.modified >= since || status && r.kind == 1))
         .collect();
     list.sort_by_key(|r| std::cmp::Reverse(r.messages.iter().filter(|m| m.visible()).map(|m| m.ts).max().unwrap_or(r.created)));
     let data: Vec<Value> = list.into_iter().map(|r| st.room_json(r)).collect();

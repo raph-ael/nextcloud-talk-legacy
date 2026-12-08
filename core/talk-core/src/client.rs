@@ -137,6 +137,8 @@ pub struct UserHit {
     pub subline: String,
     #[serde(default)]
     pub source: String,
+    #[serde(default, deserialize_with = "crate::presence::status_or_none")]
+    pub status: Option<crate::presence::PeerStatus>,
 }
 
 #[derive(Clone)]
@@ -460,6 +462,13 @@ impl TalkClient {
         let rb = self
             .request(Method::POST, &format!("{SPREED}/v1/chat/{token}/read"))
             .form(&[("lastReadMessage", last_read)]);
+        self.ocs::<serde_json::Value>(rb).await?;
+        Ok(())
+    }
+
+    /// The read marker goes before the newest message (any author).
+    pub async fn mark_unread(&self, token: &str) -> Result<()> {
+        let rb = self.request(Method::DELETE, &format!("{SPREED}/v1/chat/{token}/read"));
         self.ocs::<serde_json::Value>(rb).await?;
         Ok(())
     }
@@ -1090,7 +1099,9 @@ impl TalkClient {
 
     /// Members of a conversation, typed (users, groups, guests …).
     pub async fn members(&self, token: &str) -> Result<Vec<crate::models::Participant>> {
-        let rb = self.request(Method::GET, &format!("{SPREED}/v4/room/{token}/participants"));
+        let rb = self
+            .request(Method::GET, &format!("{SPREED}/v4/room/{token}/participants"))
+            .query(&[("includeStatus", "true")]);
         Ok(self.ocs(rb).await?.0)
     }
 
@@ -1335,6 +1346,7 @@ impl TalkClient {
             message: text("message"),
             icon: text("icon"),
             clear_at: data["clearAt"].as_i64(),
+            by_hand: data["statusIsUserDefined"].as_bool() == Some(true),
         })
     }
 
@@ -1344,6 +1356,20 @@ impl TalkClient {
             .json(&serde_json::json!({ "statusType": status }));
         self.ocs::<serde_json::Value>(rb).await?;
         Ok(())
+    }
+
+    /// "online" or "away" from this device. The server keeps a status set by hand.
+    pub async fn heartbeat(&self, status: &str) -> Result<()> {
+        let rb = self
+            .request(Method::PUT, "/ocs/v2.php/apps/user_status/api/v1/heartbeat")
+            .json(&serde_json::json!({ "status": status }));
+        check(rb.send().await?).await.map(|_| ())
+    }
+
+    /// The suggestions of the server, in the language of the user.
+    pub async fn predefined_statuses(&self) -> Result<Vec<serde_json::Value>> {
+        let rb = self.request(Method::GET, "/ocs/v2.php/apps/user_status/api/v1/predefined_statuses/");
+        Ok(self.ocs(rb).await?.0)
     }
 
     /// At `clear_at` the server clears the message and the status.

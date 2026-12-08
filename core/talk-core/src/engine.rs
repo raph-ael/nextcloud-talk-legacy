@@ -193,6 +193,8 @@ pub enum Event {
     NoticesCleared { tokens: Vec<String> },
     /// "Nicht stören" changed, here or elsewhere (docs/do-not-disturb.md).
     DndChanged { dnd: DndView },
+    /// The user's own status changed, here or elsewhere (docs/status.md).
+    StatusChanged { status: crate::presence::OwnStatusView },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -205,6 +207,12 @@ pub struct RoomView {
     pub room_type: u8,
     pub unread_messages: i64,
     pub unread_mention: bool,
+    /// "Als ungelesen markieren" and nothing new since: a badge without a number, no
+    /// unread line (docs/status.md).
+    pub marked_unread: bool,
+    /// The other user of a one-to-one chat; `None` while unknown, in groups and for KI
+    /// agents.
+    pub status: Option<crate::presence::StatusView>,
     pub last_activity: i64,
     pub last_read_message: i64,
     pub last_common_read_message: i64,
@@ -364,6 +372,7 @@ struct State {
     chats: HashMap<String, ChatPoll>,
     rooms_task: Option<JoinHandle<()>>,
     notify_task: Option<JoinHandle<()>>,
+    presence_task: Option<JoinHandle<()>>,
 }
 
 /// The live poll of an open chat.
@@ -437,6 +446,13 @@ pub struct Engine {
     pub(crate) dnd_told: Mutex<DndView>,
     /// One change or look at the status at a time.
     pub(crate) dnd_lock: tokio::sync::Mutex<()>,
+    /// What the last `StatusChanged` said.
+    pub(crate) status_told: Mutex<crate::presence::OwnStatusView>,
+    /// The status of the others is from this connection, not from the cache.
+    pub(crate) status_fresh: AtomicBool,
+    /// [`crate::presence::Presence`]
+    pub(crate) presence: std::sync::atomic::AtomicU8,
+    pub(crate) presence_wake: Arc<tokio::sync::Notify>,
     /// A room refresh asked for by notify_push is running / was asked for again meanwhile.
     refreshing: AtomicBool,
     refresh_again: AtomicBool,
@@ -519,6 +535,10 @@ impl Engine {
             dnd_told: Mutex::new(DndView { supported: dnd.supported, important_supported: dnd.important_supported, ..Default::default() }),
             dnd: Mutex::new(dnd),
             dnd_lock: tokio::sync::Mutex::new(()),
+            status_told: Mutex::default(),
+            status_fresh: AtomicBool::new(false),
+            presence: Default::default(),
+            presence_wake: Arc::default(),
             refreshing: AtomicBool::new(false),
             refresh_again: AtomicBool::new(false),
             call_mark: Mutex::new(call_mark),
@@ -566,7 +586,8 @@ impl Engine {
         // User id, room list and server features in parallel: saves round trips on cold start.
         let (user, rooms, caps, tags, _) = tokio::join!(
             self.client.current_user(),
-            self.client.rooms(None, false),
+            // Who is online says the heartbeat, not a push that starts the app.
+            self.client.rooms(None, true),
             self.client.capabilities(),
             self.client.tags(),
             self.refresh_status()
@@ -620,6 +641,10 @@ impl Engine {
         self.spawn_incoming_check();
         let notify = tokio::spawn(Engine::notify_push_loop(Arc::downgrade(self)));
         if let Some(old) = self.state.lock().unwrap().notify_task.replace(notify) {
+            old.abort();
+        }
+        let presence = tokio::spawn(Engine::presence_loop(Arc::downgrade(self)));
+        if let Some(old) = self.state.lock().unwrap().presence_task.replace(presence) {
             old.abort();
         }
         self.spawn_search_sync();
@@ -718,7 +743,7 @@ impl Engine {
         if rooms.is_empty() {
             return;
         }
-        let rooms: Vec<Room> = rooms.into_iter().map(|r| self.without_attached(r)).collect();
+        let rooms: Vec<Room> = rooms.into_iter().map(|r| self.without_attached(self.keep_marks(r))).collect();
         self.cache.put_rooms(rooms.clone(), false);
         let views = {
             let mut st = self.state.lock().unwrap();
@@ -865,6 +890,9 @@ impl Engine {
         if let Some(t) = st.notify_task.take() {
             t.abort();
         }
+        if let Some(t) = st.presence_task.take() {
+            t.abort();
+        }
         for (_, poll) in st.chats.drain() {
             poll.task.abort();
         }
@@ -937,11 +965,12 @@ impl Engine {
     }
 
     fn apply_rooms(&self, mut batch: crate::client::RoomsBatch, full: bool) {
-        batch.rooms = batch.rooms.into_iter().map(|r| self.without_attached(r)).collect();
+        batch.rooms = batch.rooms.into_iter().map(|r| self.without_attached(self.keep_marks(r))).collect();
         if full || !batch.rooms.is_empty() {
             self.cache.put_rooms(batch.rooms.clone(), full);
             self.index_rooms(&batch.rooms, full);
         }
+        self.status_fresh.store(true, Ordering::Relaxed);
         let fresh = batch.rooms.clone();
         let (views, call_started) = {
             let mut st = self.state.lock().unwrap();
@@ -1737,6 +1766,7 @@ impl Engine {
                     r.unread_messages = 0;
                     r.unread_mention = false;
                     r.last_read_message = r.last_read_message.max(message_id);
+                    r.read_high = r.read_high.max(message_id);
                     let room = r.clone();
                     self.cache.put_rooms(vec![room.clone()], false);
                     Some((self.sorted_views(&st.rooms), room))
@@ -1765,6 +1795,63 @@ impl Engine {
             self.sink.emit(Event::NoticesCleared { tokens: vec![token.to_string()] });
         }
         marked.map(|_| ())
+    }
+
+    /// "Als ungelesen markieren": the read marker goes back by one message, so every
+    /// client shows the chat as unread.
+    pub async fn mark_room_unread(&self, token: &str) -> Result<()> {
+        if self.state_room(token).is_none() {
+            return Err(Error::NotFound);
+        }
+        self.guard(self.client.mark_unread(token).await)?;
+        // Not the room of that answer: it comes without the status of the other user.
+        self.put_room(self.guard(self.client.room(token).await)?);
+        if self.state_room(token).is_some_and(|r| r.unread_messages > 0) {
+            return Ok(());
+        }
+        // The newest message counts for nobody (a transcript, a part of a call, a system
+        // message): before the last one that does.
+        self.cache.flush().await;
+        let (messages, _) = self.cache.messages(token, None, 50);
+        let returned = self.returned.lock().unwrap().get(token).cloned().unwrap_or_default();
+        let counts = |m: &ChatMessage| !m.is_system() && self.is_shown(m) && !returned.contains(&m.id);
+        let ids: Vec<i64> = messages.iter().map(|m| m.id).collect();
+        let Some(last) = messages.iter().filter(|m| counts(m)).map(|m| m.id).max() else {
+            return Err(Error::Http { status: 400, message: "nothing to mark".into() });
+        };
+        let before = ids.into_iter().filter(|id| *id < last).max().unwrap_or(0);
+        self.guard(self.client.set_read_marker(token, before).await)?;
+        self.put_room(self.guard(self.client.room(token).await)?);
+        match self.state_room(token) {
+            Some(r) if r.unread_messages > 0 => Ok(()),
+            _ => Err(Error::Http { status: 400, message: "nothing to mark".into() }),
+        }
+    }
+
+    /// What the server does not keep: the highest read marker (see [`Room::read_high`]),
+    /// and the ticks of the others, which "Als ungelesen markieren" would take back.
+    fn keep_marks(&self, mut room: Room) -> Room {
+        if let Some(old) = self.state.lock().unwrap().rooms.get(&room.token) {
+            room.read_high = old.read_high.max(old.last_read_message);
+            room.last_common_read_message = room.last_common_read_message.max(old.last_common_read_message);
+        }
+        room.read_high = room.read_high.max(room.last_read_message);
+        room
+    }
+
+    /// Never below what was shown once.
+    fn common_read(&self, token: &str, id: i64) -> i64 {
+        self.state.lock().unwrap().rooms.get(token).map_or(id, |r| id.max(r.last_common_read_message))
+    }
+
+    /// Nothing unread but what was read before.
+    fn is_marked_unread(&self, r: &Room) -> bool {
+        r.unread_messages > 0
+            && r.last_message.as_ref().is_some_and(|m| {
+                m.id <= r.read_high && r.last_read_message < r.read_high
+                    // A device that never saw it read: an own message alone is not news.
+                    || r.unread_messages == 1 && self.is_own(&m.actor_type, &m.actor_id) && !m.is_system()
+            })
     }
 
     /// Signs out on the server; call `shutdown` afterwards.
@@ -2066,13 +2153,16 @@ impl Engine {
 
     fn room_view(&self, r: &Room) -> RoomView {
         let can_chat = r.read_only == 0 && (r.permissions == 0 || r.permissions & PERMISSION_CHAT != 0);
+        let marked_unread = self.is_marked_unread(r);
         RoomView {
             token: r.token.clone(),
             name: r.display_name.clone(),
             description: r.description.clone(),
             room_type: r.room_type.into(),
             unread_messages: r.unread_messages,
-            unread_mention: r.unread_mention,
+            unread_mention: r.unread_mention && !marked_unread,
+            marked_unread,
+            status: self.room_status(r),
             last_activity: r.last_activity,
             last_read_message: r.last_read_message,
             last_common_read_message: r.last_common_read_message,
@@ -2199,7 +2289,7 @@ pub fn preview_text(text: &str) -> String {
 pub const AGENT_STATUS_ICON: &str = "🤖";
 
 /// With or without the variation selector some keyboards add.
-fn is_agent_icon(icon: Option<&str>) -> bool {
+pub(crate) fn is_agent_icon(icon: Option<&str>) -> bool {
     icon.is_some_and(|i| i.trim().trim_end_matches('\u{fe0f}') == AGENT_STATUS_ICON)
 }
 
@@ -2317,7 +2407,7 @@ async fn poll_loop(engine: std::sync::Weak<Engine>, token: String, seen: Arc<Ato
                 if !e.poll_goes_on(&token, &seen, last) {
                     return;
                 }
-                if let Some(r) = batch.last_common_read {
+                if let Some(r) = batch.last_common_read.map(|r| e.common_read(&token, r)) {
                     if last_read != Some(r) {
                         last_read = Some(r);
                         e.cache.set_read_status(&token, r);

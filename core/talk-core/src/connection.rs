@@ -273,6 +273,10 @@ impl Engine {
             return;
         }
         self.sink.emit(Event::Connection { state });
+        // Nobody knows who is online any more: the next list brings it back.
+        if state == ConnectionState::Offline && self.status_fresh.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.emit_rooms();
+        }
         if state == ConnectionState::Online {
             self.outbox.wake();
         }

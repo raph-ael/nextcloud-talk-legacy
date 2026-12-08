@@ -16,6 +16,7 @@
 //!
 //! - [`push`]: push notifications (device key, registration, decryption)
 //! - [`accounts`]: several accounts side by side (identity, badge)
+//! - [`presence`]: online dot, status message, heartbeat
 //! - [`dnd`]: "do not disturb" and the working hours
 //! - [`notices`]: which conversations deserve a notification
 
@@ -26,6 +27,7 @@ pub mod client;
 pub mod connection;
 pub mod contact;
 pub mod dnd;
+pub mod presence;
 pub mod engine;
 pub mod error;
 pub mod folders;
@@ -55,6 +57,7 @@ pub use client::{
 };
 pub use connection::ConnectionState;
 pub use contact::{ContactAddress, ContactCard, ContactValue};
+pub use presence::{OwnStatusView, Presence, StatusPreset, StatusView, status_error_text};
 pub use dnd::{DndScheduleView, DndView, UserStatus, WorkingHours, dnd_error_text};
 pub use engine::{
     ChatPage, Engine, Event, EventSink, MessageOp, MessageView, ReactionView, ReplyPreview, RoomView, message_error_text,

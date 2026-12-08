@@ -22,6 +22,16 @@ const HIDDEN: &[&str] = &["reaction", "reaction_deleted", "reaction_revoked", "m
 /// The transcription bot (docs/transcripts.md).
 pub const BOT: &str = "transcription-bot";
 
+/// Who is what at the start; everybody else is offline.
+const STATUSES: &[(&str, &str, &str, &str)] = &[
+    ("lena", "online", "🏡", "Homeoffice"),
+    ("tobias", "away", "", ""),
+    ("sophie", "online", "", ""),
+    ("jonas", "busy", "📅", "In einer Besprechung"),
+    ("clara", "dnd", "", ""),
+    ("hilde", "offline", "🌴", "Im Urlaub"),
+];
+
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -250,6 +260,10 @@ pub struct State {
     pub sort_order: String,
     /// People whose status emoji is 🤖: KI agents (docs/folders.md „KI-Agenten“).
     pub agents: std::collections::HashSet<String>,
+    /// Status of the others (docs/status.md): kind, emoji, message.
+    pub statuses: HashMap<String, (String, Option<String>, Option<String>)>,
+    /// What the clients said with their heartbeats.
+    pub heartbeats: Vec<String>,
     pub login_flows: HashMap<String, LoginFlow>,
     pub next_msg: i64,
     pub next_file: i64,
@@ -507,6 +521,14 @@ impl State {
             tags: Vec::new(),
             sort_order: "activity".into(),
             agents: Default::default(),
+            statuses: STATUSES
+                .iter()
+                .map(|(id, kind, icon, text)| {
+                    let some = |v: &str| Some(v.to_string()).filter(|v| !v.is_empty());
+                    (id.to_string(), (kind.to_string(), some(icon), some(text)))
+                })
+                .collect(),
+            heartbeats: Vec::new(),
             login_flows: HashMap::new(),
             next_msg: 100,
             next_file: 2001,
@@ -959,12 +981,15 @@ impl State {
         } else {
             (r.name.clone(), r.name.clone())
         };
-        let agent = r.kind == 1 && self.agents.contains(&name);
+        let (status, icon, message) = if r.kind == 1 { self.status_of(&name) } else { Default::default() };
+        // Talk counts own messages, too ("mark as unread" below an own one).
+        let marked = unread.is_empty() && visible.iter().any(|m| m.id > r.last_read && m.system.is_empty());
         json!({
             // As with `includeStatus=true`: the status of the other user of a one-to-one chat.
-            "status": if r.kind == 1 { json!(if agent { "online" } else { "offline" }) } else { Value::Null },
-            "statusIcon": if agent { json!("🤖") } else { Value::Null },
-            "statusMessage": if agent { json!("KI-Agent") } else { Value::Null },
+            "status": if r.kind == 1 { json!(status) } else { Value::Null },
+            "statusIcon": icon,
+            "statusMessage": message,
+            "statusClearAt": Value::Null,
             "id": r.id,
             "token": r.token,
             "type": r.kind,
@@ -995,7 +1020,7 @@ impl State {
             "lobbyTimer": 0,
             "sipEnabled": 0,
             "canEnableSIP": false,
-            "unreadMessages": unread.len(),
+            "unreadMessages": unread.len().max(usize::from(marked)),
             "unreadMention": mention,
             "unreadMentionDirect": mention_direct,
             "lastReadMessage": r.last_read,
@@ -1020,12 +1045,25 @@ impl State {
         })
     }
 
+    /// Kind, emoji and message of a person.
+    pub fn status_of(&self, id: &str) -> (String, Option<String>, Option<String>) {
+        if self.agents.contains(id) {
+            return ("online".into(), Some("🤖".into()), Some("KI-Agent".into()));
+        }
+        self.statuses.get(id).cloned().unwrap_or_else(|| ("offline".into(), None, None))
+    }
+
     pub fn participants_json(&self, r: &Room) -> Value {
         Value::Array(
             r.members
                 .iter()
                 .map(|m| {
+                    let (status, icon, message) = self.status_of(&m.person);
                     json!({
+                        "status": status,
+                        "statusIcon": icon,
+                        "statusMessage": message,
+                        "statusClearAt": Value::Null,
                         "roomToken": r.token,
                         "attendeeId": m.attendee_id,
                         "actorType": "users",

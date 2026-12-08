@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::engine::{Engine, Event};
 use crate::error::{Error, Result};
 use crate::models::{Participant, Room};
+use crate::presence::{PeerStatus, StatusView};
 
 /// Edge length of uploaded group pictures.
 const PHOTO_SIZE: u32 = 512;
@@ -33,6 +34,8 @@ pub struct MemberView {
     pub is_moderator: bool,
     /// The owner's rights cannot be changed and they cannot be removed.
     pub is_owner: bool,
+    /// Users only; `None` when the server does not tell (docs/status.md).
+    pub status: Option<StatusView>,
 }
 
 /// A user from the search ("Neue Nachricht", "Mitglieder hinzufügen").
@@ -41,8 +44,10 @@ pub struct MemberView {
 pub struct UserView {
     pub id: String,
     pub name: String,
-    /// Extra line from the server (e.g. e-mail or status), may be empty.
+    /// Extra line from the server (e.g. e-mail), may be empty. The status message is in
+    /// `status`.
     pub subline: String,
+    pub status: Option<StatusView>,
 }
 
 /// Which action failed, for [`group_error_text`].
@@ -85,6 +90,7 @@ impl Engine {
         let hits = self.guard(hits)?;
         let members = self.guard(members)?.unwrap_or_default();
         let me = self.user_id();
+        let now = unix_now();
         let mut users: Vec<UserView> = hits
             .into_iter()
             .filter(|h| h.source.is_empty() || h.source == "users")
@@ -93,7 +99,9 @@ impl Engine {
             .map(|h| UserView {
                 name: if h.label.is_empty() { h.id.clone() } else { h.label },
                 id: h.id,
-                subline: h.subline,
+                // The status message is in `status`, with its emoji.
+                subline: if h.status.as_ref().is_some_and(|s| s.message.as_deref() == Some(&h.subline)) { String::new() } else { h.subline },
+                status: h.status.map(|s| StatusView::new(&s, now)),
             })
             .collect();
         if query.is_empty() {
@@ -269,6 +277,10 @@ impl Engine {
     }
 }
 
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
 /// Members sorted like Signal: ourselves first, then the moderators, then by name.
 fn member_views(list: Vec<Participant>, is_own: impl Fn(&str, &str) -> bool) -> Vec<MemberView> {
     let mut out: Vec<MemberView> = list
@@ -277,6 +289,10 @@ fn member_views(list: Vec<Participant>, is_own: impl Fn(&str, &str) -> bool) -> 
             is_self: is_own(&p.actor_type, &p.actor_id),
             is_moderator: matches!(p.participant_type, 1 | 2 | 6),
             is_owner: p.participant_type == 1,
+            status: p.status.is_some().then(|| {
+                let s = PeerStatus { status: p.status, icon: p.status_icon, message: p.status_message, clear_at: p.status_clear_at };
+                StatusView::new(&s, unix_now())
+            }),
             name: if p.display_name.is_empty() {
                 if p.actor_type == "guests" { "Gast".into() } else { p.actor_id.clone() }
             } else {

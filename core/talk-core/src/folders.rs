@@ -171,6 +171,8 @@ pub enum FolderOp {
     Favorite,
     /// "Als gelesen markieren" (chat menu) and "Alle als gelesen markieren" (folder menu).
     MarkRead,
+    /// "Als ungelesen markieren" (chat menu).
+    MarkUnread,
     /// "Sortierung" (docs/folders.md).
     Sort,
 }
@@ -698,11 +700,12 @@ pub fn folder_error_text(op: FolderOp, e: &Error) -> String {
         (_, Error::Network(_) | Error::RetryLater { .. }) => "Keine Verbindung",
         (Create, Error::Http { status: 400, message }) if message.contains("limit") => "Zu viele Ordner",
         (Create | Rename, Error::Http { status: 400, .. }) => "Name ist leer oder schon vergeben",
-        (Favorite | MarkRead, Error::NotFound) => "Chat nicht gefunden",
+        (Favorite | MarkRead | MarkUnread, Error::NotFound) => "Chat nicht gefunden",
         (_, Error::NotFound) => "Ordner nicht gefunden",
         (Sort, _) => "Sortierung konnte nicht gespeichert werden",
         (Create, _) => "Ordner konnte nicht erstellt werden",
-        (Rename | Assign | Favorite | MarkRead, _) => "Speichern fehlgeschlagen",
+        (MarkUnread, Error::Http { status: 400, .. }) => "In diesem Chat gibt es nichts zu markieren",
+        (Rename | Assign | Favorite | MarkRead | MarkUnread, _) => "Speichern fehlgeschlagen",
         (Delete, _) => "Löschen fehlgeschlagen",
         (Move, _) => "Verschieben fehlgeschlagen",
     };
@@ -721,6 +724,8 @@ mod tests {
             room_type: 2,
             unread_messages: 0,
             unread_mention: false,
+            marked_unread: false,
+            status: None,
             last_activity: 0,
             last_read_message: 0,
             last_common_read_message: 0,

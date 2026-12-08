@@ -19,6 +19,8 @@ pub struct UserStatus {
     pub icon: Option<String>,
     /// When the server clears the status and its message (unix seconds).
     pub clear_at: Option<i64>,
+    /// Set by somebody (or by the server itself), not by a heartbeat.
+    pub by_hand: bool,
 }
 
 impl UserStatus {
@@ -28,7 +30,7 @@ impl UserStatus {
 
     /// The message comes from the server itself (a call, the working hours, an absence,
     /// the calendar) and goes away with its reason.
-    fn automatic(&self) -> Option<&str> {
+    pub(crate) fn automatic(&self) -> Option<&str> {
         self.message_id
             .as_deref()
             .filter(|id| matches!(*id, AVAILABILITY | "call" | "out-of-office" | "meeting" | "busy-tentative"))
@@ -146,6 +148,7 @@ impl Engine {
     /// Emits only when something visible changed.
     fn change_dnd(&self, change: impl FnOnce(&mut Dnd)) {
         change(&mut self.dnd.lock().unwrap());
+        self.tell_own_status();
         let view = self.dnd();
         let mut told = self.dnd_told.lock().unwrap();
         if *told != view {
@@ -167,13 +170,18 @@ impl Engine {
         let _ = self.load_status().await;
     }
 
-    async fn load_status(&self) -> Result<UserStatus> {
+    pub(crate) async fn load_status(&self) -> Result<UserStatus> {
         let status = match self.client.user_status().await {
             // Never had one, or the server has no status app.
             Err(Error::NotFound) => UserStatus::default(),
             r => r?,
         };
+        let end = self.dnd.lock().unwrap().status.clear_at;
         self.change_dnd(|d| d.status = status.clone());
+        if status.clear_at != end {
+            // The heartbeat right after the end.
+            self.presence_wake.notify_one();
+        }
         Ok(status)
     }
 

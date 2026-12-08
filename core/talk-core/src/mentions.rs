@@ -456,6 +456,8 @@ impl Engine {
     pub(crate) fn with_unread_mentions(&self, token: &str, mut page: ChatPage) -> ChatPage {
         let mut ids = self.unread_mentions(token);
         if let Some(room) = self.state_room(token) {
+            // A tick that was shown once stays (docs/status.md).
+            page.last_common_read = page.last_common_read.map(|r| r.max(room.last_common_read_message));
             let after = room.last_read_message;
             ids.extend(page.messages.iter().filter(|m| m.mentions_me && m.id > after).map(|m| m.id));
         }

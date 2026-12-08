@@ -110,6 +110,14 @@ pub struct Room {
     /// The emoji of that user's status message.
     #[serde(default)]
     pub status_icon: Option<String>,
+    #[serde(default)]
+    pub status_message: Option<String>,
+    #[serde(default, deserialize_with = "crate::presence::unix_or_none")]
+    pub status_clear_at: Option<i64>,
+    /// Not from the server: the highest read marker this device has seen. A marker below
+    /// it means "Als ungelesen markieren", here or elsewhere.
+    #[serde(default)]
+    pub read_high: i64,
     /// Marked as important: notifies and rings even while the user's status is "do not
     /// disturb" (docs/notifications.md).
     #[serde(default)]
@@ -400,6 +408,15 @@ pub struct Participant {
     /// 1 owner, 2 moderator, 3 user, 4 guest, 5 self-joined user, 6 guest moderator.
     #[serde(default)]
     pub participant_type: u8,
+    /// Only users, and only with `includeStatus=true` in conversations that are not huge.
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub status_icon: Option<String>,
+    #[serde(default)]
+    pub status_message: Option<String>,
+    #[serde(default, deserialize_with = "crate::presence::unix_or_none")]
+    pub status_clear_at: Option<i64>,
 }
 
 /// One of our categories (`GET /tags`, docs/folders.md). The server keeps one each of

@@ -118,7 +118,8 @@ async fn talk_core_client_end_to_end() {
     let batch = c.rooms(None, false).await.unwrap();
     assert!(batch.modified_before.is_some() && batch.talk_hash.is_some());
     let since = batch.modified_before.unwrap();
-    assert!(c.rooms(Some(since + 10), true).await.unwrap().rooms.is_empty());
+    // Nothing changed: only the one-to-one chats, for their status.
+    assert!(c.rooms(Some(since + 10), true).await.unwrap().rooms.iter().all(|r| r.room_type == talk_core::RoomType::OneToOne));
 
     let hist = c.history("garten", None, 50).await.unwrap();
     assert!(hist.messages.len() > 5 && hist.last_common_read.is_some());
@@ -2314,5 +2315,178 @@ async fn the_media_overview() {
     }
     assert_eq!(links().await[0].url, "https://example.org/plan");
     engine.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// docs/status.md end to end: who is online, the own message next to "Nicht stören", and
+/// the heartbeat.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_of_the_others_and_the_own() {
+    let server = serve().await;
+    let account = Account { server: server.clone(), user: "demo".into(), app_password: "demo".into() };
+    let dir = std::env::temp_dir().join(format!("talk-demo-status-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+    let new = || Engine::new(TalkClient::new(account.clone(), Platform::Cli).unwrap(), sink.clone(), Some(dir.clone()));
+    let engine = new();
+    let post = |path: &'static str, form: Vec<(&'static str, &'static str)>| {
+        let url = format!("{server}{path}");
+        async move { assert!(reqwest::Client::new().post(url).form(&form).send().await.unwrap().status().is_success()) }
+    };
+    let beats = || {
+        let url = format!("{server}/demo/heartbeats");
+        async move {
+            let r: Value = reqwest::Client::new().get(url).send().await.unwrap().json().await.unwrap();
+            r["ocs"]["data"].as_array().unwrap().iter().map(|b| b.as_str().unwrap().to_string()).collect::<Vec<_>>()
+        }
+    };
+    let line = |e: &Engine, token: &str| e.rooms().into_iter().find(|r| r.token == token).unwrap().status.map(|s| s.line);
+    engine.start().await.unwrap();
+
+    // The others: chats, members, contacts. A group has none.
+    assert_eq!(line(&engine, "lena").as_deref(), Some("Online · 🏡 Homeoffice"));
+    assert_eq!(line(&engine, "garten"), None);
+    // A change of the status alone arrives with the small refresh.
+    post("/demo/person", vec![("user", "lena"), ("status", "away")]).await;
+    engine.refresh_rooms(false).await.unwrap();
+    assert_eq!(line(&engine, "lena").as_deref(), Some("Abwesend"));
+    let members = engine.members("familie").await.unwrap();
+    assert!(members.iter().any(|m| m.actor_id == "hilde" && m.status.as_ref().is_some_and(|s| s.text == "🌴 Im Urlaub" && s.kind == "offline")));
+    let users = engine.search_users("hilde", None).await.unwrap();
+    assert_eq!((users[0].subline.as_str(), users[0].status.as_ref().unwrap().text.as_str()), ("", "🌴 Im Urlaub"));
+    // A KI agent wears no dot.
+    post("/demo/agent", vec![("user", "lena")]).await;
+    engine.refresh_rooms(false).await.unwrap();
+    assert_eq!(line(&engine, "lena"), None);
+
+    // Online only while the app is in use.
+    assert!(beats().await.is_empty());
+    engine.set_presence(talk_core::Presence::Active);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    engine.set_presence(talk_core::Presence::Active);
+    engine.set_presence(talk_core::Presence::Gone);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(beats().await, ["online"]);
+
+    // The own message, with an end and gone again.
+    let client = engine.client();
+    let end = chrono::Utc::now().timestamp() + 3600;
+    engine.set_status("🏡", " Homeoffice ", Some(end)).await.unwrap();
+    let own = engine.own_status();
+    assert_eq!((own.text.as_str(), own.clear_at, own.end.as_str()), ("🏡 Homeoffice", Some(end), "free"));
+    assert!(sink.0.lock().unwrap().iter().any(|e| matches!(e, Event::StatusChanged { status } if status.message == "Homeoffice")));
+    engine.set_status("", "", None).await.unwrap();
+    assert_eq!((engine.own_status().text.as_str(), engine.own_status().clear_at), ("", None));
+
+    // "Nicht stören" keeps its end, whatever happens to the message.
+    let until = end + 60;
+    engine.set_dnd(Some(until)).await.unwrap();
+    for (icon, text) in [("📵", "Pause"), ("", "")] {
+        engine.set_status(icon, text, Some(end)).await.unwrap();
+        assert_eq!((engine.dnd().on, engine.dnd().until), (true, Some(until)));
+    }
+    engine.set_dnd(None).await.unwrap();
+    engine.set_status("📵", "Pause", Some(end)).await.unwrap();
+    assert_eq!((engine.dnd().on, engine.dnd().until), (true, None));
+    engine.clear_dnd().await.unwrap();
+
+    // After work: the message ends the server's silence instead of making it endless.
+    post("/demo/status", vec![("status", "dnd"), ("messageId", "availability")]).await;
+    engine.refresh_rooms(true).await.unwrap();
+    assert_eq!(engine.own_status().by_server.as_deref(), Some("hours"));
+    engine.set_status("🤒", "Krank", None).await.unwrap();
+    assert!(!engine.dnd().on);
+    assert_eq!((engine.own_status().text.as_str(), engine.own_status().by_server), ("🤒 Krank", None));
+
+    // Invisible: the message stays, without the end that would make the user visible.
+    engine.set_status("🤒", "Krank", Some(end)).await.unwrap();
+    engine.set_invisible(true).await.unwrap();
+    let own = engine.own_status();
+    assert_eq!((own.kind.as_str(), own.text.as_str(), own.clear_at, own.end.as_str()), ("invisible", "🤒 Krank", None, "none"));
+    engine.set_invisible(false).await.unwrap();
+    assert_eq!(engine.own_status().kind, "online");
+    // Stuck after a call that ended badly.
+    client.set_user_status("busy").await.unwrap();
+    engine.refresh_rooms(true).await.unwrap();
+    assert!(engine.own_status().stuck);
+    engine.set_invisible(false).await.unwrap();
+    assert!(!engine.own_status().stuck);
+
+    let presets = engine.status_presets().await;
+    assert_eq!((presets.len(), presets[2].end.as_str(), presets[7].message.as_str()), (8, "m15", "Mache eine Pause"));
+    engine.shutdown();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // From the cache nobody is online.
+    let cached = new();
+    assert!(cached.rooms().len() > 5 && cached.rooms().iter().all(|r| r.status.is_none()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// "Als ungelesen markieren" (docs/status.md): a badge without a number on every device
+/// that saw the chat read, no notice, and a real number once something new arrives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn marked_as_unread() {
+    let server = serve().await;
+    let account = Account { server: server.clone(), user: "demo".into(), app_password: "demo".into() };
+    let sink = Arc::new(Sink(Mutex::new(Vec::new())));
+    let dir = std::env::temp_dir().join(format!("talk-demo-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let engine = Engine::new(TalkClient::new(account.clone(), Platform::Cli).unwrap(), sink.clone(), Some(dir.clone()));
+    let other = Engine::new(TalkClient::new(account, Platform::Cli).unwrap(), Arc::new(Sink(Mutex::new(Vec::new()))), None);
+    engine.start().await.unwrap();
+    let post = |path: &'static str, form: Vec<(&'static str, &'static str)>| {
+        let url = format!("{server}{path}");
+        async move { assert!(reqwest::Client::new().post(url).form(&form).send().await.unwrap().status().is_success()) }
+    };
+    let see = |e: &Engine, token: &str| {
+        let r = e.rooms().into_iter().find(|r| r.token == token).unwrap();
+        (r.unread_messages, r.marked_unread)
+    };
+    engine.open_chat("lena").await.unwrap();
+    engine.mark_room_read("lena").await.unwrap();
+    other.start().await.unwrap();
+    assert_eq!(see(&engine, "lena"), (0, false));
+    let ticks = |e: &Engine| e.rooms().into_iter().find(|r| r.token == "lena").unwrap().last_common_read_message;
+    let before = ticks(&engine);
+    announced(&sink);
+
+    engine.mark_room_unread("lena").await.unwrap();
+    other.refresh_rooms(false).await.unwrap();
+    assert_eq!((see(&engine, "lena"), see(&other, "lena")), ((1, true), (1, true)));
+    assert!(announced(&sink).0.is_empty());
+    assert!(ticks(&engine) >= before);
+
+    // Something new: an ordinary unread chat.
+    post("/demo/incoming", vec![("token", "lena"), ("text", "Hallo")]).await;
+    other.refresh_rooms(false).await.unwrap();
+    let (n, marked) = see(&other, "lena");
+    assert!(n >= 1 && !marked);
+    // Read again, here and there.
+    engine.refresh_rooms(false).await.unwrap();
+    engine.mark_room_read("lena").await.unwrap();
+    other.refresh_rooms(false).await.unwrap();
+    assert_eq!((see(&engine, "lena"), see(&other, "lena")), ((0, false), (0, false)));
+
+    // Below an own message, also on a device that starts later.
+    engine.client().send_message("lena", "Bis gleich", "ref-unread", None).await.unwrap();
+    engine.refresh_rooms(false).await.unwrap();
+    engine.mark_room_unread("lena").await.unwrap();
+    let late = Engine::new(engine.client().clone(), Arc::new(Sink(Mutex::new(Vec::new()))), None);
+    late.start().await.unwrap();
+    assert_eq!((see(&engine, "lena"), see(&late, "lena")), ((1, true), (1, true)));
+    engine.mark_room_read("lena").await.unwrap();
+
+    // Below a voice message whose transcript nobody counts.
+    post("/demo/voice", vec![("token", "lena"), ("bot", "long")]).await;
+    until("the transcript", || engine.cached_chat("lena").messages.last().is_some_and(|m| m.transcript.is_some())).await;
+    engine.mark_room_read("lena").await.unwrap();
+    engine.refresh_rooms(true).await.unwrap();
+    assert_eq!(see(&engine, "lena").0, 0);
+    engine.mark_room_unread("lena").await.unwrap();
+    assert_eq!(see(&engine, "lena"), (1, true));
+    for e in [engine, other, late] {
+        e.shutdown();
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

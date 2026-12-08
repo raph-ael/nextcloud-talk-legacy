@@ -318,6 +318,11 @@ pub struct RoomView {
     pub room_type: u8,
     pub unread_messages: i64,
     pub unread_mention: bool,
+    /// "Als ungelesen markieren" and nothing new since: a badge without a number, no
+    /// unread line.
+    pub marked_unread: bool,
+    /// The other user of a one-to-one chat; `None` while unknown, in groups and for agents.
+    pub status: Option<StatusView>,
     pub last_activity: i64,
     pub last_read_message: i64,
     pub last_common_read_message: i64,
@@ -363,6 +368,8 @@ impl From<core::RoomView> for RoomView {
             room_type: r.room_type,
             unread_messages: r.unread_messages,
             unread_mention: r.unread_mention,
+            marked_unread: r.marked_unread,
+            status: r.status.map(Into::into),
             last_activity: r.last_activity,
             last_read_message: r.last_read_message,
             last_common_read_message: r.last_common_read_message,
@@ -431,6 +438,7 @@ pub struct MemberView {
     pub is_self: bool,
     pub is_moderator: bool,
     pub is_owner: bool,
+    pub status: Option<StatusView>,
 }
 
 impl From<core::MemberView> for MemberView {
@@ -443,6 +451,7 @@ impl From<core::MemberView> for MemberView {
             is_self: m.is_self,
             is_moderator: m.is_moderator,
             is_owner: m.is_owner,
+            status: m.status.map(Into::into),
         }
     }
 }
@@ -453,11 +462,12 @@ pub struct UserView {
     pub id: String,
     pub name: String,
     pub subline: String,
+    pub status: Option<StatusView>,
 }
 
 impl From<core::UserView> for UserView {
     fn from(u: core::UserView) -> Self {
-        Self { id: u.id, name: u.name, subline: u.subline }
+        Self { id: u.id, name: u.name, subline: u.subline, status: u.status.map(Into::into) }
     }
 }
 
@@ -594,6 +604,80 @@ impl From<core::DndScheduleView> for DndScheduleView {
     fn from(s: core::DndScheduleView) -> Self {
         Self { on: s.on, days: s.hours.days, from: s.hours.from, to: s.hours.to, custom: s.custom, url: s.url }
     }
+}
+
+/// Status of another person (docs/status.md).
+#[derive(uniffi::Record, Clone, PartialEq, Eq)]
+pub struct StatusView {
+    /// The sign at the avatar: `online`, `away`, `busy`, `dnd`; `offline` has none.
+    pub kind: String,
+    /// "Online", "Abwesend" …; empty for `offline`.
+    pub label: String,
+    /// The status message with its emoji, may be empty.
+    pub text: String,
+    /// `label` and `text` in one line, for the head of a chat.
+    pub line: String,
+}
+
+impl From<core::StatusView> for StatusView {
+    fn from(s: core::StatusView) -> Self {
+        Self { kind: s.kind, label: s.label, text: s.text, line: s.line }
+    }
+}
+
+/// The user's own status, for the page "Status".
+#[derive(uniffi::Record, Clone, PartialEq, Eq)]
+pub struct OwnStatusView {
+    pub supported: bool,
+    /// Like `StatusView.kind`, and `invisible`.
+    pub kind: String,
+    pub icon: String,
+    pub message: String,
+    /// Icon and message in one line, for the row in the settings.
+    pub text: String,
+    /// When the message goes away (unix seconds).
+    pub clear_at: Option<i64>,
+    /// `away` or `busy` set by hand somewhere: offer "Zurücksetzen" (`set_invisible(false)`).
+    pub stuck: bool,
+    /// `hours`, `absence`, `call` or `meeting`: icon and message are the server's own.
+    pub by_server: Option<String>,
+    /// How long a new message may stay: `free`, `dnd` (ends with "Nicht stören"), `none`.
+    pub end: String,
+}
+
+impl From<core::OwnStatusView> for OwnStatusView {
+    fn from(s: core::OwnStatusView) -> Self {
+        Self {
+            supported: s.supported,
+            kind: s.kind,
+            icon: s.icon,
+            message: s.message,
+            text: s.text,
+            clear_at: s.clear_at,
+            stuck: s.stuck,
+            by_server: s.by_server,
+            end: s.end,
+        }
+    }
+}
+
+/// A suggestion on the page "Status".
+#[derive(uniffi::Record, Clone)]
+pub struct StatusPreset {
+    pub icon: String,
+    pub message: String,
+    /// `never`, `m15`, `m30`, `h1`, `h4`, `day` or `week`.
+    pub end: String,
+}
+
+impl From<core::StatusPreset> for StatusPreset {
+    fn from(p: core::StatusPreset) -> Self {
+        Self { icon: p.icon, message: p.message, end: p.end }
+    }
+}
+
+fn status_err(r: core::Result<()>) -> Option<String> {
+    r.err().map(|e| core::status_error_text(&e))
 }
 
 fn dnd_err(r: core::Result<()>) -> Option<String> {
@@ -1038,6 +1122,8 @@ pub enum CoreEvent {
     NoticesCleared { tokens: Vec<String> },
     /// "Nicht stören" changed, here or elsewhere (docs/do-not-disturb.md).
     DndChanged { dnd: DndView },
+    /// The user's own status changed (docs/status.md).
+    StatusChanged { status: OwnStatusView },
 }
 
 impl From<core::Event> for CoreEvent {
@@ -1102,6 +1188,7 @@ impl From<core::Event> for CoreEvent {
             },
             core::Event::NoticesCleared { tokens } => Self::NoticesCleared { tokens },
             core::Event::DndChanged { dnd } => Self::DndChanged { dnd: dnd.into() },
+            core::Event::StatusChanged { status } => Self::StatusChanged { status: status.into() },
         }
     }
 }
@@ -1514,6 +1601,38 @@ impl TalkSession {
     /// "Als gelesen markieren": read marker on the newest message.
     pub async fn mark_room_read(&self, token: String) -> Option<String> {
         folder_err(self.engine.mark_room_read(&token).await, core::FolderOp::MarkRead)
+    }
+
+    /// "Als ungelesen markieren".
+    pub async fn mark_room_unread(&self, token: String) -> Option<String> {
+        folder_err(self.engine.mark_room_unread(&token).await, core::FolderOp::MarkUnread)
+    }
+
+    // --- status (docs/status.md); changes return a German error text or `None` --------
+
+    /// `active` while the app is in front, else `gone` (`idle`: nobody at the computer).
+    pub fn set_presence(&self, presence: String) {
+        self.engine.set_presence(core::Presence::parse(&presence));
+    }
+
+    /// Without network. Again on `StatusChanged`.
+    pub fn own_status(&self) -> OwnStatusView {
+        self.engine.own_status().into()
+    }
+
+    pub async fn status_presets(&self) -> Vec<StatusPreset> {
+        self.engine.status_presets().await.into_iter().map(Into::into).collect()
+    }
+
+    /// Both empty: removes the message. `clear_at` (unix seconds) counts only where
+    /// `OwnStatusView.end` is `free`.
+    pub async fn set_status(&self, icon: String, message: String, clear_at: Option<i64>) -> Option<String> {
+        status_err(self.engine.set_status(&icon, &message, clear_at).await)
+    }
+
+    /// "Als offline anzeigen"; `false` also resets a status that is `stuck`.
+    pub async fn set_invisible(&self, on: bool) -> Option<String> {
+        status_err(self.engine.set_invisible(on).await)
     }
 
     // --- groups (docs/groups.md); changes return a German error text or `None` -------

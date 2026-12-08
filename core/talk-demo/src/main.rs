@@ -11,6 +11,7 @@
 //!     curl -d token=mira -d text=Hallo http://127.0.0.1:8098/demo/incoming
 //!     curl -d token=mira -d text=Arbeitet -d silent=1 http://127.0.0.1:8098/demo/incoming   # sent silently
 //!     curl -d status=dnd http://127.0.0.1:8098/demo/status          # "do not disturb"
+//!     curl -d user=lena -d status=away -d icon=🌴 -d message=Urlaub http://127.0.0.1:8098/demo/person   # Lena's status
 //!     curl -d user=lena http://127.0.0.1:8098/demo/agent            # Lena is a KI agent (on=0: no more)
 //!     curl -d token=mira http://127.0.0.1:8098/demo/missed-call     # a missed call
 //!     curl -d token=mira -d bot=long http://127.0.0.1:8098/demo/voice   # a voice message with its transcript
@@ -66,6 +67,10 @@ pub fn router(app: App) -> Router {
         .route("/demo/incoming", post(api::demo_incoming))
         .route("/demo/status", post(api::demo_status))
         .route("/demo/agent", post(api::demo_agent))
+        .route("/demo/person", post(api::demo_person))
+        .route("/demo/heartbeats", get(api::demo_heartbeats))
+        .route("/ocs/v2.php/apps/user_status/api/v1/heartbeat", put(api::heartbeat))
+        .route("/ocs/v2.php/apps/user_status/api/v1/predefined_statuses/", get(api::predefined_statuses))
         .route("/demo/voice", post(api::demo_voice))
         .route("/demo/call", post(api::demo_call))
         .route("/demo/missed-call", post(api::demo_missed_call))

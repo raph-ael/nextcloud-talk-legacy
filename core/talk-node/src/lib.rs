@@ -36,6 +36,10 @@ fn group_err(r: core::Result<()>, op: core::GroupOp) -> Option<String> {
     r.err().map(|e| core::group_error_text(op, &e))
 }
 
+fn status_err(r: core::Result<()>) -> Option<String> {
+    r.err().map(|e| core::status_error_text(&e))
+}
+
 fn dnd_err(r: core::Result<()>) -> Option<String> {
     r.err().map(|e| core::dnd_error_text(&e))
 }
@@ -616,6 +620,42 @@ impl TalkSession {
     #[napi]
     pub async fn mark_room_read(&self, token: String) -> Option<String> {
         folder_err(self.engine.mark_room_read(&token).await, core::FolderOp::MarkRead)
+    }
+
+    /// "Als ungelesen markieren".
+    #[napi]
+    pub async fn mark_room_unread(&self, token: String) -> Option<String> {
+        folder_err(self.engine.mark_room_unread(&token).await, core::FolderOp::MarkUnread)
+    }
+
+    // --- status (docs/status.md); changes resolve to a German error text or `null` ----
+
+    /// `active`, `idle` (nobody at the computer) or `gone`.
+    #[napi]
+    pub fn set_presence(&self, presence: String) {
+        self.engine.set_presence(core::Presence::parse(&presence));
+    }
+
+    /// `OwnStatusView`. Again on `statusChanged`.
+    #[napi]
+    pub fn own_status(&self) -> Result<Value> {
+        json(&self.engine.own_status())
+    }
+
+    /// `StatusPreset[]`
+    #[napi]
+    pub async fn status_presets(&self) -> Result<Value> {
+        json(&self.engine.status_presets().await)
+    }
+
+    #[napi]
+    pub async fn set_status(&self, icon: String, message: String, clear_at: Option<i64>) -> Option<String> {
+        status_err(self.engine.set_status(&icon, &message, clear_at).await)
+    }
+
+    #[napi]
+    pub async fn set_invisible(&self, on: bool) -> Option<String> {
+        status_err(self.engine.set_invisible(on).await)
     }
 
     // --- groups (docs/groups.md); changes resolve to a German error text or `null` ----

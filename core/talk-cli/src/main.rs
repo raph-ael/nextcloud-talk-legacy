@@ -128,6 +128,19 @@ enum Cmd {
         #[arg(long)]
         remove: bool,
     },
+    /// Own status (docs/status.md); alone it prints the state and who is online
+    Status {
+        /// set, clear, invisible, visible, active, idle (the last two: one heartbeat)
+        action: Option<String>,
+        #[arg(long, default_value = "")]
+        icon: String,
+        #[arg(long, default_value = "")]
+        text: String,
+        #[arg(long)]
+        minutes: Option<i64>,
+    },
+    /// "Als ungelesen markieren"
+    Unread { token: String },
     /// "Nicht stören" of the account (docs/do-not-disturb.md); alone it prints the state
     Dnd {
         /// on (with --minutes or without an end), off, hours (working hours on), hours-off
@@ -519,6 +532,40 @@ async fn main() -> Result<()> {
         }
         return Ok(());
     }
+    if let Cmd::Status { action, icon, text, minutes } = &cli.cmd {
+        let engine = Engine::new(client, Arc::new(talk_core_null_sink()), None);
+        engine.start().await?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+        match action.as_deref() {
+            None => {}
+            Some("set") => engine.set_status(icon, text, minutes.map(|m| now + m * 60)).await?,
+            Some("clear") => engine.set_status("", "", None).await?,
+            Some(a @ ("invisible" | "visible")) => engine.set_invisible(a == "invisible").await?,
+            Some(a @ ("active" | "idle")) => {
+                engine.set_presence(talk_core::Presence::parse(a));
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                engine.refresh_rooms(true).await?;
+            }
+            Some(other) => anyhow::bail!("unbekannt: {other}"),
+        }
+        println!("{:?}", engine.own_status());
+        for r in engine.rooms() {
+            if let Some(s) = r.status.filter(|s| !s.line.is_empty()) {
+                println!("{:<24} {}", r.name, s.line);
+            }
+        }
+        engine.shutdown();
+        return Ok(());
+    }
+    if let Cmd::Unread { token } = &cli.cmd {
+        let engine = Engine::new(client, Arc::new(talk_core_null_sink()), None);
+        engine.start().await?;
+        engine.mark_room_unread(token).await?;
+        let room = engine.rooms().into_iter().find(|r| &r.token == token);
+        println!("{:?}", room.map(|r| (r.unread_messages, r.marked_unread)));
+        engine.shutdown();
+        return Ok(());
+    }
     if let Cmd::Dnd { action, minutes, days, from, to } = &cli.cmd {
         let engine = Engine::new(client, Arc::new(talk_core_null_sink()), None);
         let hours = talk_core::WorkingHours { days: days.split(',').map(str::to_string).collect(), from: *from, to: *to };
@@ -636,7 +683,7 @@ async fn main() -> Result<()> {
         | Cmd::VoiceDraft { .. }
         | Cmd::AudioInfo { .. }
         | Cmd::Fetch { .. }
-        | Cmd::Recordings { .. } | Cmd::React { .. } | Cmd::Reactions { .. } | Cmd::Dnd { .. } | Cmd::Users { .. } | Cmd::Mentions { .. } | Cmd::Group { .. }
+        | Cmd::Recordings { .. } | Cmd::React { .. } | Cmd::Reactions { .. } | Cmd::Dnd { .. } | Cmd::Status { .. } | Cmd::Unread { .. } | Cmd::Users { .. } | Cmd::Mentions { .. } | Cmd::Group { .. }
         | Cmd::Edit { .. } | Cmd::DeleteMessage { .. } | Cmd::Changes { .. }
         | Cmd::Folders { .. } | Cmd::Sort { .. } | Cmd::Folder { .. } => {
             unreachable!()
