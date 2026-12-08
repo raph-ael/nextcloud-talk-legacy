@@ -29,7 +29,7 @@ Was in einem Chat geteilt wurde, nach Art sortiert. Aufbau und Verhalten wie bei
   - „Speichern“ bzw. „Teilen“ bei Dateien
   - „Für alle in den Chat stellen“ bei `call.private` und `canChat`
   - „Löschen“, wenn `ownIds` nicht leer ist und `canChat` gilt. Es löscht alle `ownIds`, Rückfrage wie im Chat.
-- **Eigene Aufnahmen:** `call.private` heißt, dass nur der Nutzer die Aufnahme hat. In der Zeile steht „Nur du“, mit Text im Chat (`messageId > 0`) „Aufnahme nur bei dir“. Die Seite des Anrufs zeigt dazu „Die Aufnahme hast nur du.“ und den Knopf „Für alle in den Chat stellen“ → `shareOwnRecording(token, key)`, danach neu laden.
+- **Eigene Aufnahmen:** `call.private` heißt, dass nur der Nutzer die Aufnahme hat. In der Zeile steht „Nur du“, mit Text im Chat (`messageId > 0`) „Aufnahme nur bei dir“. Die Seite des Anrufs zeigt dazu „Die Aufnahme hast nur du.“ und den Knopf „Für alle in den Chat stellen“ → `shareOwnRecording(token, key)`, danach neu laden und kurz „Die Aufnahme steht jetzt im Chat“ zeigen. Hat der Nutzer etwas davon selbst geteilt (`isOwn`), steht in der Zeile „Von dir geteilt“.
 
 ## Kern (`media.rs`)
 - `mediaSummary(token)` → `{ recent, hasRecordings }`
@@ -40,7 +40,7 @@ Was in einem Chat geteilt wurde, nach Art sortiert. Aufbau und Verhalten wie bei
 
 **Woher es kommt:**
 - **Medien, Dateien, Audio:** Talks Listen `chat/{token}/share` (ab Talk 14). Audio besteht aus zwei Listen (`voice`, `audio`). Eine Seite reicht nur so weit zurück wie beide, sonst gäbe es Lücken.
-- **Links:** aus dem Suchindex (`docs/search.md`), weil Talk erst ab Version 26 eine Liste hat. `incomplete`: Der Verlauf wird noch geladen oder ist länger als der Index.
+- **Links:** aus dem Suchindex (`docs/search.md`), weil Talk erst ab Version 26 eine Liste hat. `incomplete`: Der Verlauf wird noch geladen oder ist länger als der Index. Dann steht am Ende der Liste „Ältere Links fehlen vielleicht noch.“
 - **Aufnahmen:** Talks Liste `recording`, dazu aus dem Suchindex von Hand oder von einem Bot geteilte Dateien und Zusammenfassungen, dazu die eigenen Dateien im Talk-Ordner unter `Recording/{token}`. Zusammen gehört, was denselben Dateinamen hat. Die Liste kommt als Ganzes.
 - Dateien einer Aufnahme stehen nicht noch einmal unter „Dateien“.
 

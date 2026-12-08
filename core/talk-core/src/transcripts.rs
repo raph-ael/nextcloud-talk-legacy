@@ -269,6 +269,15 @@ pub(crate) fn is_leftover(m: &ChatMessage) -> bool {
             .is_some_and(|p| p.message_type == "voice-message" || p.is_deleted() || p.actor_type == "bots")
 }
 
+/// A transcript whose voice message is gone: it answers a deleted message, or a summary
+/// for which that is known (`returned`).
+fn is_orphan(m: &ChatMessage, returned: impl Fn(i64) -> bool) -> bool {
+    matches!(part(m), Some((Part::Text | Part::Summary, _)))
+        && m.parent
+            .as_deref()
+            .is_some_and(|p| p.is_deleted() || (p.actor_type == "bots" && p.actor_id == m.actor_id && returned(p.id)))
+}
+
 /// German text for a failed [`Engine::transcribe`], for a short notice.
 pub fn transcribe_error_text(e: &Error) -> String {
     match e {
@@ -328,18 +337,9 @@ impl Engine {
                 changed.hidden.push(line.id);
             }
         }
-        if noted == Noted::default() && changed == cards::Changed::default() {
+        let orphans = self.note_returned(token, all, &noted, &changed);
+        if noted == Noted::default() && changed == cards::Changed::default() && orphans.is_empty() {
             return;
-        }
-
-        {
-            let mut returned = self.returned.lock().unwrap();
-            let ids = returned.entry(token.to_string()).or_default();
-            let deleted = |id: i64| all.iter().any(|m| m.id == id && m.is_deleted());
-            ids.extend(noted.gone.iter().chain(&changed.back).filter(|id| !deleted(**id)));
-            for id in noted.put.iter().map(|e| e.id).chain(changed.hidden.iter().copied()) {
-                ids.remove(&id);
-            }
         }
 
         let last_shown = self.state_room(token).and_then(|r| Some((r.last_message?.id, r.last_read_message)));
@@ -348,7 +348,7 @@ impl Engine {
         }
         // New below the read marker: it must not count as unread.
         let read = last_shown.map_or(i64::MAX, |(_, read)| read);
-        if noted.put.iter().map(|e| e.id).chain(changed.hidden.iter().copied()).any(|id| id > read) {
+        if noted.put.iter().map(|e| e.id).chain(changed.hidden.iter().copied()).chain(orphans).any(|id| id > read) {
             self.spawn_settle(token);
         }
 
@@ -380,6 +380,30 @@ impl Engine {
                 self.sink.emit(Event::MessagesRemoved { token: token.to_string(), ids });
             }
         }
+    }
+
+    /// Keeps track of messages that stand for themselves again (`MessageView::returned`).
+    /// Returns transcripts newly seen whose voice message was gone before this device
+    /// could link them.
+    fn note_returned(&self, token: &str, all: &[ChatMessage], noted: &Noted, changed: &cards::Changed) -> Vec<i64> {
+        let mut returned = self.returned.lock().unwrap();
+        let ids = returned.entry(token.to_string()).or_default();
+        ids.extend(noted.gone.iter().chain(&changed.back));
+        for id in noted.put.iter().map(|e| e.id).chain(changed.hidden.iter().copied()) {
+            ids.remove(&id);
+        }
+        let mut sorted: Vec<&ChatMessage> = all.iter().collect();
+        // A summary comes before the text that replies to it.
+        sorted.sort_by_key(|m| m.id);
+        let mut orphans = Vec::new();
+        for m in sorted {
+            if m.is_deleted() {
+                ids.remove(&m.id);
+            } else if is_orphan(m, |id| ids.contains(&id)) && !self.transcripts.is_attached(token, m.id) && ids.insert(m.id) {
+                orphans.push(m.id);
+            }
+        }
+        orphans
     }
 
     /// A call ended in an open chat: what only said that it runs goes.

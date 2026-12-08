@@ -2164,6 +2164,17 @@ async fn a_transcript_belongs_to_its_voice_message() {
     assert!(page.messages.iter().any(|m| m.id == own && m.kind == "deleted"));
     assert!(page.messages.iter().any(|m| m.id == own + 1 && m.text.contains("Bin gleich da") && m.returned));
     assert!(added().iter().filter(|m| m.actor_type == "bots").all(|m| m.returned), "it comes back, but is nothing new");
+
+    // Deleted before this device saw it: the texts are nothing new either.
+    let before = room("tobias").unread_messages;
+    let early = say(vec![("token", "tobias"), ("bot", "long")]).await;
+    let form = [("token", "tobias".to_string()), ("id", early.to_string())];
+    assert!(reqwest::Client::new().post(format!("{server}/demo/delete")).form(&form).send().await.unwrap().status().is_success());
+    engine.refresh_rooms(true).await.unwrap();
+    until("the texts do not count", || room("tobias").unread_messages <= before + 1).await;
+    let page = engine.open_chat("tobias").await.unwrap();
+    assert!(page.messages.iter().filter(|m| m.id > early && m.actor_type == "bots").all(|m| m.returned));
+    assert!(page.messages.iter().any(|m| m.id == early + 2));
     engine.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -2276,7 +2287,19 @@ async fn the_media_overview() {
     until("the card", || last().call.is_some_and(|c| c.recording.is_some() && c.has_summary && c.has_transcript)).await;
     let items = recordings().await;
     assert_eq!((items.len(), items[0].message_id), (1, last().id));
-    assert!(!items[0].call.as_ref().unwrap().private && items[0].own_ids.len() == 3);
+    assert!(!items[0].call.as_ref().unwrap().private && items[0].is_own && items[0].own_ids.len() == 3);
+
+    // A bot posted the texts: with the recording it is still the user who shared it.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    call(vec![("token", "sommerfest"), ("bot", "1")]).await;
+    engine.check_incoming_calls().await;
+    for n in engine.recording_notices() {
+        engine.dismiss_recording(n.id).await.unwrap();
+    }
+    let with_bot = recordings().await.into_iter().find(|i| i.key != key).unwrap();
+    assert!(with_bot.call.as_ref().unwrap().private);
+    engine.share_own_recording("sommerfest", &with_bot.key).await.unwrap();
+    assert!(recordings().await.into_iter().find(|i| i.key == with_bot.key).unwrap().is_own);
 
     // Its files are no files; links come from the messages.
     let files = engine.media_page("sommerfest", MediaTab::Files, None).await.unwrap();

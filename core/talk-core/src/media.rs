@@ -166,11 +166,12 @@ impl Call {
 
     /// A message about the call. The first one says where and when.
     fn seen(&mut self, id: i64, timestamp: i64, author: &str, own: bool) {
+        // Own as soon as one part is: a bot may have posted the summary before.
+        self.item.is_own = own || (self.item.message_id != 0 && self.item.is_own);
         if self.item.message_id == 0 || id < self.item.message_id {
             self.item.message_id = id;
             self.item.timestamp = timestamp;
             self.item.author = author.to_string();
-            self.item.is_own = own;
         }
         if own && !self.item.own_ids.contains(&id) {
             self.item.own_ids.push(id);
