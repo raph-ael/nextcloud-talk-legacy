@@ -971,6 +971,48 @@ pub async fn chat_mentions(AxState(app): S, Path(token): Path<String>, p: Params
     ocs(Value::Array(out))
 }
 
+/// Talk's kind of a shared item.
+fn shared_kind(st: &crate::state::State, m: &crate::state::Msg) -> Option<&'static str> {
+    if m.params.contains_key("object") {
+        return Some("location");
+    }
+    let mime = &st.files.get(&m.file?)?.mime;
+    Some(match m.kind.as_str() {
+        "comment_deleted" => return None,
+        "record-audio" | "record-video" => "recording",
+        "voice-message" => "voice",
+        _ if mime.starts_with("audio/") => "audio",
+        _ if mime.starts_with("image/") || mime.starts_with("video/") => "media",
+        _ => "file",
+    })
+}
+
+/// `GET /chat/{token}/share`: an object by message id, `[]` when there is nothing.
+pub async fn shared_items(AxState(app): S, Path(token): Path<String>, p: Params) -> Response {
+    let st = app.st.lock().unwrap();
+    let Some(r) = st.room(&token) else { return not_found() };
+    let kind = p.str("objectType").unwrap_or_default();
+    let before = p.i64("lastKnownMessageId").filter(|b| *b > 0).unwrap_or(i64::MAX);
+    let limit = p.i64("limit").unwrap_or(100).clamp(1, 200) as usize;
+    let found: Vec<_> =
+        r.messages.iter().rev().filter(|m| m.id < before && shared_kind(&st, m) == Some(kind.as_str())).take(limit).collect();
+    let Some(last) = found.last().map(|m| m.id) else { return ocs(json!([])) };
+    let data: serde_json::Map<String, Value> = found.iter().map(|m| (m.id.to_string(), st.msg_json(r, m, true))).collect();
+    ocs_with_headers(StatusCode::OK, Value::Object(data), &chat_headers(Some(last), r.common_read()))
+}
+
+pub async fn shared_overview(AxState(app): S, Path(token): Path<String>, p: Params) -> Response {
+    let st = app.st.lock().unwrap();
+    let Some(r) = st.room(&token) else { return not_found() };
+    let limit = p.i64("limit").unwrap_or(7).clamp(1, 20) as usize;
+    let mut data = serde_json::Map::new();
+    for kind in ["audio", "file", "location", "media", "recording", "voice"] {
+        let found = r.messages.iter().rev().filter(|m| shared_kind(&st, m) == Some(kind)).take(limit);
+        data.insert(kind.into(), found.map(|m| st.msg_json(r, m, true)).collect());
+    }
+    ocs(Value::Object(data))
+}
+
 /// `POST /chat/{token}/share`: a rich object as a message. Like Talk it wants a name and,
 /// for a place, a `geo:` id; the demo knows no other object types.
 pub async fn chat_share(AxState(app): S, Path(token): Path<String>, p: Params) -> Response {

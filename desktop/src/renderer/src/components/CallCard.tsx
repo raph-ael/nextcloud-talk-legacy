@@ -1,6 +1,6 @@
 // A recorded call in the chat (docs/calls.md „Anruf im Chat“) and the page with its texts.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { CallTexts, FileAttachment } from '@shared/core'
 import type { UiMessage } from '../store'
 import { errorText } from '../call/store'
@@ -80,16 +80,23 @@ export function CallCard({ msg }: { msg: UiMessage }) {
 export function CallPage({
   title,
   recorded,
-  recording,
+  recording: known,
+  loadRecording,
   load,
   onClose,
+  children,
 }: {
   title: string
   recorded: string
   recording?: FileAttachment | null
+  /** When there may be a recording that is not known yet. */
+  loadRecording?: () => Promise<FileAttachment | null>
   load: () => Promise<CallTexts>
   onClose: () => void
+  children?: ReactNode
 }) {
+  const [found, setFound] = useState<FileAttachment | null>(null)
+  const recording = known ?? found
   const [texts, setTexts] = useState<CallTexts | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -97,6 +104,9 @@ export function CallPage({
     load()
       .then((t) => alive && setTexts(t))
       .catch((e) => alive && setError(errorText(e)))
+    loadRecording?.()
+      .then((f) => alive && setFound(f))
+      .catch(() => undefined)
     return () => {
       alive = false
     }
@@ -116,6 +126,7 @@ export function CallPage({
       </header>
       <div className="call-page-body" tabIndex={0} data-autofocus>
         {recording && (isVideo(recording) ? <OpenVideo file={recording} /> : <FilePlayer file={recording} />)}
+        {children}
         {!texts && !error && <div className="spinner" />}
         {error && <p className="muted">{error}</p>}
         {texts?.summary && <Section title="Zusammenfassung" text={texts.summary} markdown />}

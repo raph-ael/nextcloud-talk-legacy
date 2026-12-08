@@ -33,7 +33,7 @@ struct CallNotification {
 
 /// `2026-11-15T20:59:15+00:00` → unix seconds (the notifications app always writes UTC
 /// or an offset; 0 for anything else).
-fn unix_time(iso: &str) -> i64 {
+pub(crate) fn unix_time(iso: &str) -> i64 {
     let num = |range: std::ops::Range<usize>| iso.get(range).and_then(|s| s.parse::<i64>().ok());
     let (Some(y), Some(mo), Some(d), Some(h), Some(mi), Some(sec)) =
         (num(0..4), num(5..7), num(8..10), num(11..13), num(14..16), num(17..19))

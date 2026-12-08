@@ -14,7 +14,7 @@ export function isImageAttachment(a: FileAttachment | null | undefined): a is Fi
 }
 
 /** Preview for the bubble or the viewer; pending attachments come from the local copy. */
-export function imageSrc(msg: UiMessage, size: 'bubble' | 'full'): string {
+export function imageSrc(msg: Pick<UiMessage, 'attachment' | 'localPath'>, size: 'bubble' | 'full'): string {
   const a = msg.attachment!
   if (!a.id && msg.localPath) return window.talk.localFileUrl(msg.localPath)
   // Requested at 2× for HiDPI screens; the core caches every size on disk.

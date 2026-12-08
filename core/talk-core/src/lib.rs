@@ -8,6 +8,7 @@
 //!
 //! - `cache`: SQLite cache of rooms and messages, avatar/preview files
 //! - [`mentions`]: who can be mentioned, the server's notation for it
+//! - [`media`]: what was shared in a conversation, recorded calls among it
 //! - [`search`]: full-text index of the whole history, filled in the background
 //! - [`transcripts`]: transcripts shown with their voice message, calls bundled in the chat
 //! - [`voice`]: voice messages (MP3 recording, drafts, downloads, waveforms)
@@ -30,6 +31,7 @@ pub mod error;
 pub mod folders;
 pub mod groups;
 pub mod login;
+pub mod media;
 pub mod mentions;
 pub mod models;
 pub mod notices;
@@ -61,6 +63,7 @@ pub use engine::{
 pub use folders::{FolderOp, FolderView, SectionView, folder_error_text};
 pub use error::{Error, Result};
 pub use groups::{GroupOp, MemberView, UserView, group_error_text, square_photo};
+pub use media::{MediaCall, MediaItem, MediaPage, MediaSummary, MediaTab};
 pub use mentions::{EditDraft, MentionCandidate, MentionPick, MentionView, wire_text};
 pub use notices::MessageNotice;
 pub use push::{ChatPushParts, PushMessage, PushRegistration};

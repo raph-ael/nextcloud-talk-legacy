@@ -33,7 +33,7 @@ function Card({ n }: { n: RecordingNotice }) {
   const run = (share: boolean) => () =>
     void noticeAction(n.id, share).then((err) => {
       if (err) toast(errorText(err))
-      else if (!share && n.canShare) toast('Die Aufnahme bleibt in deinen Nextcloud-Dateien, im Talk-Ordner unter „Recording“.')
+      else if (!share && n.canShare) toast('Du findest die Aufnahme in der Chat-Info bei den Medien unter „Aufnahmen“.')
     })
   const texts = n.hasTranscript || n.hasSummary
   const what = n.recording ? 'Aufnahme' : n.hasTranscript ? 'Transkript' : 'Zusammenfassung'

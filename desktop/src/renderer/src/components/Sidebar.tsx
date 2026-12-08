@@ -877,14 +877,13 @@ function ChatMenu({
         : []),
     ],
   })
-  if (isGroupRoom(room))
-    items.push({
-      label: 'Gruppeneinstellungen',
-      onSelect: () => {
-        void openRoom(token)
-        openGroupInfo(token)
-      },
-    })
+  items.push({
+    label: isGroupRoom(room) ? 'Gruppeneinstellungen' : 'Chat-Info',
+    onSelect: () => {
+      void openRoom(token)
+      openGroupInfo(token)
+    },
+  })
 
   async function create(name: string) {
     setBusy(true)

@@ -57,7 +57,7 @@ pub struct CallTexts {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Content {
+pub(crate) enum Content {
     Recording(FileAttachment),
     Transcript(FileAttachment),
     SummaryFile(FileAttachment),
@@ -65,15 +65,16 @@ enum Content {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Part {
-    base: String,
-    timestamp: i64,
-    own: bool,
-    content: Content,
+pub(crate) struct Part {
+    /// The file name without ending: what belongs together.
+    pub base: String,
+    pub timestamp: i64,
+    pub own: bool,
+    pub content: Content,
 }
 
 /// `… 2026-12-07 22-15-19` at the end of `name`, as (date, time).
-fn stamp(name: &str) -> Option<(&str, &str)> {
+pub(crate) fn stamp(name: &str) -> Option<(&str, &str)> {
     let tail = name.get(name.len().checked_sub(19)?..)?;
     let fits = tail.bytes().zip("dddd-dd-dd dd-dd-dd".bytes()).all(|(c, p)| match p {
         b'd' => c.is_ascii_digit(),
@@ -108,7 +109,7 @@ pub(crate) fn split_name(name: &str) -> (&str, FileKind) {
     }
 }
 
-const RECORDING: &str = "Recording ";
+pub(crate) const RECORDING: &str = "Recording ";
 /// `call-summary:<file name without ending>` as reference id says the same for any bot.
 const REFERENCE: &str = "call-summary:";
 
@@ -120,7 +121,7 @@ fn mentioned(text: &str) -> Option<&str> {
     })
 }
 
-fn part(m: &ChatMessage, own: bool) -> Option<Part> {
+pub(crate) fn part(m: &ChatMessage, own: bool) -> Option<Part> {
     if m.is_system() || m.is_deleted() || m.id <= 0 {
         return None;
     }

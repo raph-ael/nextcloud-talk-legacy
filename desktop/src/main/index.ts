@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   Menu,
   nativeImage,
@@ -94,6 +95,11 @@ interface NativeSession {
   deleteMessage(token: string, messageId: number): Promise<string | null>
   transcribe(token: string, messageId: number): Promise<string | null>
   callTexts(token: string, messageId: number): Promise<CallTexts>
+  mediaSummary(token: string): Promise<unknown>
+  mediaPage(token: string, tab: string, cursor: number | null): Promise<unknown>
+  mediaCallTexts(token: string, key: string): Promise<CallTexts>
+  mediaCallRecording(token: string, key: string): Promise<unknown>
+  shareOwnRecording(token: string, key: string): Promise<void>
   reactions(token: string, messageId: number): Promise<unknown>
   folders(): unknown
   folderSettings(): unknown
@@ -1663,6 +1669,20 @@ function registerIpc(): void {
     r ? r.session.transcribe(token, messageId) : NOT_SIGNED_IN,
   )
   handle('talk:callTexts', (r, token: string, messageId: number) => need(r).session.callTexts(token, messageId))
+  handle('talk:mediaSummary', (r, token: string) => need(r).session.mediaSummary(token))
+  handle('talk:mediaPage', (r, token: string, tab: string, cursor: number | null) => need(r).session.mediaPage(token, tab, cursor))
+  handle('talk:mediaCallTexts', (r, token: string, key: string) => need(r).session.mediaCallTexts(token, key))
+  handle('talk:mediaCallRecording', (r, token: string, key: string) => need(r).session.mediaCallRecording(token, key))
+  handle('talk:shareOwnRecording', (r, token: string, key: string) => need(r).session.shareOwnRecording(token, key))
+  handle('talk:saveFile', async (r, path: string, size: number, name: string) => {
+    const session = need(r).session
+    // Only the name: it comes from somebody else's message.
+    const defaultPath = join(app.getPath('downloads'), basename(name.replaceAll('\\', '/')) || 'Datei')
+    const target = win ? await dialog.showSaveDialog(win, { defaultPath }) : await dialog.showSaveDialog({ defaultPath })
+    if (target.canceled || !target.filePath) return false
+    await copyFile(await session.fetchFile(path, size), target.filePath)
+    return true
+  })
   handle('talk:setReaction', (r, token: string, messageId: number, emoji: string | null) =>
     r ? r.session.setReaction(token, messageId, emoji) : NOT_SIGNED_IN,
   )

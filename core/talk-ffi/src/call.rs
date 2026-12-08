@@ -167,6 +167,108 @@ impl From<core::CallCard> for CallCard {
     }
 }
 
+#[derive(uniffi::Enum, Clone, Copy)]
+pub enum MediaTab {
+    /// Images and videos.
+    Media,
+    Files,
+    /// Voice messages and audio files.
+    Audio,
+    Links,
+    /// Recorded calls.
+    Recordings,
+}
+
+impl From<MediaTab> for core::MediaTab {
+    fn from(t: MediaTab) -> Self {
+        match t {
+            MediaTab::Media => Self::Media,
+            MediaTab::Files => Self::Files,
+            MediaTab::Audio => Self::Audio,
+            MediaTab::Links => Self::Links,
+            MediaTab::Recordings => Self::Recordings,
+        }
+    }
+}
+
+/// One entry of the media overview (docs/media.md).
+#[derive(uniffi::Record, Clone)]
+pub struct MediaItem {
+    /// Stays the same; a recorded call is asked for by it.
+    pub key: String,
+    /// "Im Chat anzeigen" leads there. 0: not in the chat (an own recording).
+    pub message_id: i64,
+    pub timestamp: i64,
+    pub author: String,
+    pub is_own: bool,
+    pub attachment: Option<crate::FileAttachment>,
+    /// The caption, the message around a link, or the transcript of a voice message.
+    pub text: String,
+    /// Only for links.
+    pub url: String,
+    /// Only for recorded calls.
+    pub call: Option<MediaCall>,
+    /// Own messages behind it: deleting them takes it out of the chat.
+    pub own_ids: Vec<i64>,
+}
+
+#[derive(uniffi::Record, Clone)]
+pub struct MediaCall {
+    pub title: String,
+    /// "7.12.2026, 22:15" (may be empty).
+    pub recorded: String,
+    /// For the headings: "2026-12-07T22:15:19", read as local time. Empty: the `timestamp`.
+    pub started: String,
+    /// Markdown. Empty: ask `media_call_texts` when `has_summary`.
+    pub summary: String,
+    pub has_summary: bool,
+    pub has_transcript: bool,
+    /// Only the user has the recording ("Nur du"): `share_own_recording` posts it.
+    pub private: bool,
+}
+
+#[derive(uniffi::Record, Clone)]
+pub struct MediaPage {
+    pub items: Vec<MediaItem>,
+    /// For the next page; `None` at the end.
+    pub cursor: Option<i64>,
+    /// Links: older ones may be missing (history still loading, or too long).
+    pub incomplete: bool,
+}
+
+#[derive(uniffi::Record, Clone)]
+pub struct MediaSummary {
+    /// The newest images and videos.
+    pub recent: Vec<MediaItem>,
+    /// Show the tab for recorded calls.
+    pub has_recordings: bool,
+}
+
+impl From<core::MediaItem> for MediaItem {
+    fn from(i: core::MediaItem) -> Self {
+        Self {
+            key: i.key,
+            message_id: i.message_id,
+            timestamp: i.timestamp,
+            author: i.author,
+            is_own: i.is_own,
+            attachment: i.attachment.map(Into::into),
+            text: i.text,
+            url: i.url,
+            call: i.call.map(|c| MediaCall {
+                title: c.title,
+                recorded: c.recorded,
+                started: c.started,
+                summary: c.summary,
+                has_summary: c.has_summary,
+                has_transcript: c.has_transcript,
+                private: c.private,
+            }),
+            own_ids: i.own_ids,
+        }
+    }
+}
+
 /// The texts of a recorded call, for its page.
 #[derive(uniffi::Record, Clone)]
 pub struct CallTexts {
@@ -527,6 +629,33 @@ impl TalkSession {
     /// Summary and transcript of a call in the chat.
     pub async fn call_texts(&self, token: String, message_id: i64) -> Result<CallTexts, CoreError> {
         Ok(self.engine.call_texts(&token, message_id).await?.into())
+    }
+
+    /// The newest images of a conversation, for its info page (docs/media.md).
+    pub async fn media_summary(&self, token: String) -> Result<MediaSummary, CoreError> {
+        let s = self.engine.media_summary(&token).await?;
+        Ok(MediaSummary { recent: s.recent.into_iter().map(Into::into).collect(), has_recordings: s.has_recordings })
+    }
+
+    /// One page of a tab, newest first; `cursor` from the page before.
+    pub async fn media_page(&self, token: String, tab: MediaTab, cursor: Option<i64>) -> Result<MediaPage, CoreError> {
+        let p = self.engine.media_page(&token, tab.into(), cursor).await?;
+        Ok(MediaPage { items: p.items.into_iter().map(Into::into).collect(), cursor: p.cursor, incomplete: p.incomplete })
+    }
+
+    /// Summary and transcript of a recorded call in the overview.
+    pub async fn media_call_texts(&self, token: String, key: String) -> Result<CallTexts, CoreError> {
+        Ok(self.engine.media_call_texts(&token, &key).await?.into())
+    }
+
+    /// The recording of a call whose entry came without `attachment`.
+    pub async fn media_call_recording(&self, token: String, key: String) -> Result<Option<crate::FileAttachment>, CoreError> {
+        Ok(self.engine.media_call_recording(&token, &key).await?.map(Into::into))
+    }
+
+    /// Posts an own recording that was kept (`MediaCall.private`), without notifying anybody.
+    pub async fn share_own_recording(&self, token: String, key: String) -> Result<(), CoreError> {
+        Ok(self.engine.share_own_recording(&token, &key).await?)
     }
 
     /// "Nur für mich behalten": removes the notice (the files stay with the user).

@@ -111,6 +111,25 @@ pub async fn dav(
             StatusCode::CREATED.into_response()
         }
         "MKCOL" => StatusCode::CREATED.into_response(),
+        "PROPFIND" if path.starts_with("/Talk/Recording/") && headers.get("depth").is_some_and(|d| d == "1") => {
+            let st = app.st.lock().unwrap();
+            let dir = format!("{}/", path.trim_start_matches('/'));
+            let files: String = st
+                .files
+                .values()
+                .filter(|f| f.path.starts_with(&dir))
+                .map(|f| {
+                    let href = f.path.replace(' ', "%20");
+                    let date = chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT");
+                    format!("<d:response><d:href>/remote.php/dav/files/demo/{href}</d:href><d:propstat><d:prop><d:getcontentlength>{}</d:getcontentlength><d:getlastmodified>{date}</d:getlastmodified><oc:fileid>{}</oc:fileid></d:prop></d:propstat></d:response>", f.data.len(), f.id)
+                })
+                .collect();
+            if files.is_empty() {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            let xml = format!(r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/remote.php/dav/files/demo{path}/</d:href></d:response>{files}</d:multistatus>"#);
+            (StatusCode::MULTI_STATUS, [(header::CONTENT_TYPE, "application/xml; charset=utf-8")], xml).into_response()
+        }
         "PROPFIND" => {
             let size = match find_file(&app, &path) {
                 Some((d, _)) => Some(d.len()),

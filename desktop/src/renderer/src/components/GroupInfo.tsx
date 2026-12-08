@@ -6,6 +6,7 @@ import type { MemberView, RoomView, UserView } from '@shared/core'
 import { closeGroupInfo, leaveOrDelete, onParticipantsChanged, openRoom, useStore } from '../store'
 import { toast } from '../call/store'
 import { Avatar } from './Avatar'
+import { MediaOverview, MediaStrip } from './MediaOverview'
 import { ConfirmDialog, Modal } from './Modal'
 import {
   CameraIcon,
@@ -72,6 +73,7 @@ export function GroupInfo({ room }: { room: RoomView }) {
   const [membersFailed, setMembersFailed] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [media, setMedia] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [busy, setBusy] = useState(false)
   const pane = useRef<HTMLDivElement>(null)
@@ -98,7 +100,7 @@ export function GroupInfo({ room }: { room: RoomView }) {
       if (adding) setAdding(false)
       else closeGroupInfo()
     },
-    !composing,
+    !composing && !media,
   )
 
   const closeDialog = useCallback(() => {
@@ -163,6 +165,8 @@ export function GroupInfo({ room }: { room: RoomView }) {
     )
   }
 
+  if (media) return <MediaOverview room={room} onBack={() => setMedia(false)} />
+
   const count = members?.length
   const subtitle =
     count === undefined
@@ -198,6 +202,8 @@ export function GroupInfo({ room }: { room: RoomView }) {
           <Section>
             <SettingsRow icon={<BellIcon />} label="Benachrichtigungen" value={levelLabel(room.notificationLevel)} onClick={() => setDialog({ kind: 'notifications' })} />
           </Section>
+
+          <MediaStrip token={token} onAll={() => setMedia(true)} />
 
           <Section title={count === undefined ? 'Mitglieder' : count === 1 ? '1 Mitglied' : `${count} Mitglieder`}>
             {room.isModerator && (
@@ -250,32 +256,7 @@ export function GroupInfo({ room }: { room: RoomView }) {
       </div>
 
       {dialog?.kind === 'edit' && <EditGroup room={room} onClose={() => setDialog(null)} />}
-      {dialog?.kind === 'notifications' && (
-        <Modal label="Benachrichtigungen" className="sheet" onClose={closeDialog}>
-          <h2 className="dialog-title">Benachrichtigungen</h2>
-          <div className="choice-list" role="radiogroup" aria-label="Benachrichtigungen">
-            {LEVELS.map((l) => {
-              const on = room.notificationLevel === l.level
-              return (
-                <button
-                  key={l.level}
-                  role="radio"
-                  aria-checked={on}
-                  className="choice"
-                  data-autofocus={on ? true : undefined}
-                  disabled={busy}
-                  onClick={async () => {
-                    if (on || (await run(() => window.talk.setNotificationLevel(token, l.level)))) setDialog(null)
-                  }}
-                >
-                  <span className={`radio${on ? ' on' : ''}`} aria-hidden />
-                  {l.label}
-                </button>
-              )
-            })}
-          </div>
-        </Modal>
-      )}
+      {dialog?.kind === 'notifications' && <Notifications room={room} levels={LEVELS} busy={busy} run={run} onClose={closeDialog} onDone={() => setDialog(null)} />}
       {dialog?.kind === 'member' && (
         <MemberSheet
           member={dialog.member}
@@ -353,6 +334,93 @@ export function GroupInfo({ room }: { room: RoomView }) {
           busy={busy}
           onCancel={closeDialog}
           onConfirm={() => void remove()}
+        />
+      )}
+    </section>
+  )
+}
+
+function Notifications({
+  room,
+  levels,
+  busy,
+  run,
+  onClose,
+  onDone,
+}: {
+  room: RoomView
+  levels: typeof LEVELS
+  busy: boolean
+  run: (action: () => Promise<string | null>) => Promise<boolean>
+  onClose: () => void
+  onDone: () => void
+}) {
+  return (
+    <Modal label="Benachrichtigungen" className="sheet" onClose={onClose}>
+      <h2 className="dialog-title">Benachrichtigungen</h2>
+      <div className="choice-list" role="radiogroup" aria-label="Benachrichtigungen">
+        {levels.map((l) => {
+          const on = room.notificationLevel === l.level
+          return (
+            <button
+              key={l.level}
+              role="radio"
+              aria-checked={on}
+              className="choice"
+              data-autofocus={on ? true : undefined}
+              disabled={busy}
+              onClick={async () => {
+                if (on || (await run(() => window.talk.setNotificationLevel(room.token, l.level)))) onDone()
+              }}
+            >
+              <span className={`radio${on ? ' on' : ''}`} aria-hidden />
+              {l.label}
+            </button>
+          )
+        })}
+      </div>
+    </Modal>
+  )
+}
+
+/** The same page for a chat that is no group (docs/media.md): notifications and media. */
+export function ChatInfo({ room }: { room: RoomView }) {
+  const composing = useStore((s) => s.composing)
+  const [media, setMedia] = useState(false)
+  const [choosing, setChoosing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const pane = useRef<HTMLElement>(null)
+  useEscape(pane, closeGroupInfo, !composing && !media)
+  if (media) return <MediaOverview room={room} onBack={() => setMedia(false)} />
+  return (
+    <section className="chat group-info" ref={pane}>
+      <PaneHeader title="Chat-Info" onBack={closeGroupInfo} backLabel="Zurück zum Chat" />
+      <div className="settings-scroll">
+        <div className="settings">
+          <div className="group-head">
+            <Avatar key={room.avatarVersion} name={room.name} token={room.token} version={room.avatarVersion} size={80} />
+            <h1 className="group-name">{room.name}</h1>
+          </div>
+          <Section>
+            <SettingsRow icon={<BellIcon />} label="Benachrichtigungen" value={levelLabel(room.notificationLevel)} onClick={() => setChoosing(true)} />
+          </Section>
+          <MediaStrip token={room.token} onAll={() => setMedia(true)} />
+        </div>
+      </div>
+      {choosing && (
+        <Notifications
+          room={room}
+          levels={LEVELS.filter((l) => l.level !== 2)}
+          busy={busy}
+          run={async (action) => {
+            setBusy(true)
+            const error = await action().catch(offline)
+            setBusy(false)
+            if (error) toast(error)
+            return !error
+          }}
+          onClose={() => !busy && setChoosing(false)}
+          onDone={() => setChoosing(false)}
         />
       )}
     </section>

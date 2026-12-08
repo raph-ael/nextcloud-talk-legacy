@@ -221,6 +221,7 @@ website/       wolkenfunk.org
   [Teilen](docs/sharing.md) ·
   [Anrufe](docs/calls.md) ·
   [Transkripte](docs/transcripts.md) ·
+  [Medienübersicht](docs/media.md) ·
   [Benachrichtigungen](docs/notifications.md) ·
   [Verbindungsanzeige](docs/connection.md) ·
   [Mehrere Konten](docs/accounts.md) ·

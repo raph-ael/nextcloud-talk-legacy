@@ -283,6 +283,7 @@ mod recording;
 mod slot;
 pub use cards::{CallCard, CallTexts};
 pub use recording::RecordingNotice;
-pub(crate) use recording::Recordings;
+pub(crate) use incoming::unix_time;
+pub(crate) use recording::{Recordings, mime_of};
 pub(crate) use manager::{CallManager, RoomInfo};
 pub(crate) mod ws;

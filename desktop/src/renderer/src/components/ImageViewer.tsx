@@ -3,8 +3,21 @@ import type { UiMessage } from '../store'
 import { fullTime } from '../format'
 import { imageSrc } from './ChatMedia'
 
-/** Full-window photo view: wheel/double-click zoom, drag to pan, Esc or a click beside it closes. */
-export function ImageViewer({ msg, onClose }: { msg: UiMessage; onClose: () => void }) {
+/**
+ * Full-window photo view: wheel/double-click zoom, drag to pan, Esc or a click beside it
+ * closes. With neighbours (media overview) ←/→ and the arrows go through them.
+ */
+export function ImageViewer({
+  msg,
+  onClose,
+  onPrevious,
+  onNext,
+}: {
+  msg: Pick<UiMessage, 'attachment' | 'localPath' | 'isOwn' | 'author' | 'timestamp'>
+  onClose: () => void
+  onPrevious?: () => void
+  onNext?: () => void
+}) {
   const a = msg.attachment!
   const [scale, setScale] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
@@ -17,11 +30,14 @@ export function ImageViewer({ msg, onClose }: { msg: UiMessage; onClose: () => v
       if (e.key === 'Escape') {
         e.stopPropagation()
         onClose()
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.stopPropagation()
+        ;(e.key === 'ArrowLeft' ? onPrevious : onNext)?.()
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [onClose, onPrevious, onNext])
 
   function zoomTo(next: number) {
     const s = Math.min(6, Math.max(1, next))
@@ -75,6 +91,8 @@ export function ImageViewer({ msg, onClose }: { msg: UiMessage; onClose: () => v
           </svg>
         </button>
       </div>
+      {onPrevious && <Step label="Vorheriges Bild" side="left" d="M15 5l-7 7 7 7" onClick={onPrevious} />}
+      {onNext && <Step label="Nächstes Bild" side="right" d="M9 5l7 7-7 7" onClick={onNext} />}
       <div className="viewer-stage">
         <img
           src={src}
@@ -96,5 +114,23 @@ export function ImageViewer({ msg, onClose }: { msg: UiMessage; onClose: () => v
         />
       </div>
     </div>
+  )
+}
+
+function Step({ label, side, d, onClick }: { label: string; side: 'left' | 'right'; d: string; onClick: () => void }) {
+  return (
+    <button
+      className={`viewer-button viewer-step ${side}`}
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+    >
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={d} />
+      </svg>
+    </button>
   )
 }

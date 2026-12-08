@@ -604,6 +604,58 @@ export interface RecordingNotice {
   failure: string
 }
 
+export type MediaTab = 'media' | 'files' | 'audio' | 'links' | 'recordings'
+
+/** One entry of the media overview (docs/media.md). */
+export interface MediaItem {
+  /** Stays the same; a recorded call is asked for by it. */
+  key: string
+  /** „Im Chat anzeigen“ leads there. 0: not in the chat (an own recording). */
+  messageId: number
+  timestamp: number
+  author: string
+  isOwn: boolean
+  attachment?: FileAttachment | null
+  /** The caption, the message around a link, or the transcript of a voice message. */
+  text: string
+  /** Only for links. */
+  url: string
+  /** Only for recorded calls. */
+  call?: MediaCall | null
+  /** Own messages behind it: deleting them takes it out of the chat. */
+  ownIds: number[]
+}
+
+export interface MediaCall {
+  title: string
+  /** „7.12.2026, 22:15“, may be empty. */
+  recorded: string
+  /** For the headings: „2026-12-07T22:15:19“, read as local time. Empty: the `timestamp`. */
+  started: string
+  /** Markdown. Empty: ask `mediaCallTexts` when `hasSummary`. */
+  summary: string
+  hasSummary: boolean
+  hasTranscript: boolean
+  /** Only the user has the recording („Nur du“): `shareOwnRecording` posts it. */
+  private: boolean
+}
+
+export interface MediaPage {
+  /** Newest first. */
+  items: MediaItem[]
+  /** For the next page; null at the end. */
+  cursor?: number | null
+  /** Links: older ones may be missing (history still loading, or too long). */
+  incomplete: boolean
+}
+
+export interface MediaSummary {
+  /** The newest images and videos. */
+  recent: MediaItem[]
+  /** Show the tab for recorded calls. */
+  hasRecordings: boolean
+}
+
 /** In the chat list and in the system notification. */
 export function recordingNoticeTitle(n: RecordingNotice): string {
   return n.canShare ? 'Aufnahme bereit' : n.failure || 'Aufnahme bereit'
@@ -842,6 +894,13 @@ export interface TalkApi {
   transcribe(token: string, messageId: number): Promise<string | null>
   /** Summary and transcript of a call in the chat. */
   callTexts(token: string, messageId: number): Promise<CallTexts>
+  mediaSummary(token: string): Promise<MediaSummary>
+  mediaPage(token: string, tab: MediaTab, cursor: number | null): Promise<MediaPage>
+  mediaCallTexts(token: string, key: string): Promise<CallTexts>
+  mediaCallRecording(token: string, key: string): Promise<FileAttachment | null>
+  shareOwnRecording(token: string, key: string): Promise<void>
+  /** Asks where to and saves a copy there; false: cancelled. */
+  saveFile(path: string, size: number, name: string): Promise<boolean>
   /** Who reacted: own first, then newest first. */
   reactions(token: string, messageId: number): Promise<ReactionView[]>
 

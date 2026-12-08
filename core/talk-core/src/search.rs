@@ -481,6 +481,30 @@ impl Index {
         })
     }
 
+    /// The newest messages of a chat below `before` whose text contains `needle` as it is
+    /// (docs/media.md: links, recordings).
+    pub fn containing(&self, token: &str, needle: &str, before: Option<i64>, limit: usize, now: i64) -> Vec<Found> {
+        self.read(|c| {
+            let mut st = c.prepare_cached(
+                "SELECT token, id, ts, actor_type, actor_id, actor, text FROM docs
+                 WHERE token = ?1 AND id < ?2 AND (expires = 0 OR expires > ?3) AND instr(text, ?4) > 0
+                 ORDER BY id DESC LIMIT ?5",
+            )?;
+            let rows = st.query_map(params![token, before.unwrap_or(i64::MAX), now, needle, limit as i64], |r| {
+                Ok(Found {
+                    token: r.get(0)?,
+                    id: r.get(1)?,
+                    ts: r.get(2)?,
+                    actor_type: r.get(3)?,
+                    actor_id: r.get(4)?,
+                    actor: r.get(5)?,
+                    text: r.get(6)?,
+                })
+            })?;
+            rows.collect()
+        })
+    }
+
     /// The newest `limit` matches.
     ///
     /// In one chat every message of it is looked at (a chat is small, and the count of all

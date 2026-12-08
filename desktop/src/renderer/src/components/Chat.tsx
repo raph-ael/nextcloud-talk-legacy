@@ -679,20 +679,14 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
       }}
     >
       <header className="chat-header">
-        {isGroupRoom(room) ? (
-          <button
-            className="chat-header-main"
-            onClick={() => openGroupInfo(room.token)}
-            title="Gruppeneinstellungen"
-            aria-label={`${room.name}, Gruppeneinstellungen`}
-          >
-            <ChatTitle room={room} />
-          </button>
-        ) : (
-          <div className="chat-header-main">
-            <ChatTitle room={room} />
-          </div>
-        )}
+        <button
+          className="chat-header-main"
+          onClick={() => openGroupInfo(room.token)}
+          title={isGroupRoom(room) ? 'Gruppeneinstellungen' : 'Chat-Info'}
+          aria-label={`${room.name}, ${isGroupRoom(room) ? 'Gruppeneinstellungen' : 'Chat-Info'}`}
+        >
+          <ChatTitle room={room} />
+        </button>
         <div className="chat-header-actions">
           <button className="header-icon-btn" onClick={() => focusSearch(true)} title="Im Chat suchen" aria-label="Im Chat suchen">
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">

@@ -419,6 +419,7 @@ pub struct Engine {
     pub(crate) recordings: Recordings,
     pub(crate) transcripts: Transcripts,
     pub(crate) cards: Cards,
+    pub(crate) media_calls: crate::media::MediaCalls,
     /// The server's speech recognition is there for this user.
     pub(crate) can_transcribe: AtomicBool,
     /// Last message and unread count for which a chat was asked for transcripts.
@@ -502,6 +503,7 @@ impl Engine {
                 cache.transcripts().into_iter().filter_map(|(t, j)| Some((t, serde_json::from_str(&j).ok()?))).collect(),
             ),
             cards: Cards::default(),
+            media_calls: Default::default(),
             can_transcribe: AtomicBool::new(can_transcribe),
             transcripts_asked: Mutex::default(),
             cache,
@@ -1766,6 +1768,7 @@ impl Engine {
         self.cache.clear();
         self.transcripts.clear();
         self.cards.clear();
+        self.media_calls.clear();
         self.search.clear();
         self.client.revoke_app_password().await
     }

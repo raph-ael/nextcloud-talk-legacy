@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { closeRoom, closeSettings, focusSearch, getState, openCompose, openSettings, useStore } from './store'
-import { GroupInfo } from './components/GroupInfo'
+import { ChatInfo, GroupInfo, isGroupRoom } from './components/GroupInfo'
 import { Settings } from './components/Settings'
 import { Login } from './components/Login'
 import { Welcome } from './components/Welcome'
@@ -163,7 +163,12 @@ export function App() {
           <div className="chat-slot" inert={groupInfo === room.token}>
             <Chat key={`${accountKey}:${room.token}`} room={room} ref={composer} />
           </div>
-          {groupInfo === room.token && <GroupInfo key={`${accountKey}:${room.token}`} room={room} />}
+          {groupInfo === room.token &&
+            (isGroupRoom(room) ? (
+              <GroupInfo key={`${accountKey}:${room.token}`} room={room} />
+            ) : (
+              <ChatInfo key={`${accountKey}:${room.token}`} room={room} />
+            ))}
         </div>
       ) : (
         <section className="chat empty">

@@ -449,6 +449,37 @@ impl TalkSession {
         json(&self.engine.recording_texts(id).await.map_err(to_napi)?)
     }
 
+    /// `MediaSummary`: the newest images of a chat, for its info page (docs/media.md).
+    #[napi(ts_return_type = "Promise<any>")]
+    pub async fn media_summary(&self, token: String) -> Result<Value> {
+        json(&self.engine.media_summary(&token).await.map_err(to_napi)?)
+    }
+
+    /// `MediaPage` of `tab`: media, files, audio, links or recordings.
+    #[napi(ts_return_type = "Promise<any>")]
+    pub async fn media_page(&self, token: String, tab: String, cursor: Option<i64>) -> Result<Value> {
+        let tab = core::MediaTab::parse(&tab).ok_or_else(|| napi::Error::from_reason("tab"))?;
+        json(&self.engine.media_page(&token, tab, cursor).await.map_err(to_napi)?)
+    }
+
+    /// Summary and transcript of a recorded call in the overview.
+    #[napi(ts_return_type = "Promise<any>")]
+    pub async fn media_call_texts(&self, token: String, key: String) -> Result<Value> {
+        json(&self.engine.media_call_texts(&token, &key).await.map_err(to_napi)?)
+    }
+
+    /// Its recording (`FileAttachment` or null) when the entry came without one.
+    #[napi(ts_return_type = "Promise<any>")]
+    pub async fn media_call_recording(&self, token: String, key: String) -> Result<Value> {
+        json(&self.engine.media_call_recording(&token, &key).await.map_err(to_napi)?)
+    }
+
+    /// Posts an own recording that was kept, without notifying anybody.
+    #[napi]
+    pub async fn share_own_recording(&self, token: String, key: String) -> Result<()> {
+        self.engine.share_own_recording(&token, &key).await.map_err(to_napi)
+    }
+
     /// Deletes a message for everybody. Resolves to a short German error text to show, or
     /// `null` on success.
     #[napi]

@@ -2238,3 +2238,57 @@ async fn a_recorded_call_is_one_card() {
     engine.shutdown();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// docs/media.md
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_media_overview() {
+    use talk_core::MediaTab;
+    let server = serve().await;
+    let dir = std::env::temp_dir().join(format!("talk-demo-test-{}", uuid::Uuid::new_v4().simple()));
+    let account = Account { server: server.clone(), user: "demo".into(), app_password: "demo".into() };
+    let engine = Engine::new(TalkClient::new(account, Platform::Cli).unwrap(), Arc::new(Sink(Mutex::new(Vec::new()))), Some(dir.clone()));
+    engine.start().await.unwrap();
+    engine.open_chat("sommerfest").await.unwrap();
+    let call = |form: Vec<(&'static str, &'static str)>| {
+        let url = format!("{server}/demo/call");
+        async move { assert!(reqwest::Client::new().post(url).form(&form).send().await.unwrap().status().is_success()) }
+    };
+    let recordings = || async { engine.media_page("sommerfest", MediaTab::Recordings, None).await.unwrap().items };
+
+    assert!(!engine.media_summary("sommerfest").await.unwrap().has_recordings);
+    // Kept: only the user has it, but it is there.
+    call(vec![("token", "sommerfest")]).await;
+    engine.check_incoming_calls().await;
+    engine.dismiss_recording(engine.recording_notices()[0].id).await.unwrap();
+    assert!(engine.media_summary("sommerfest").await.unwrap().has_recordings);
+    let items = recordings().await;
+    assert_eq!((items.len(), items[0].message_id), (1, 0));
+    let (key, c) = (items[0].key.clone(), items[0].call.clone().unwrap());
+    assert!(c.private && c.has_summary && c.has_transcript && !c.recorded.is_empty());
+    assert!(items[0].attachment.as_ref().unwrap().size > 0 && items[0].timestamp > 1_700_000_000);
+    let texts = engine.media_call_texts("sommerfest", &key).await.unwrap();
+    assert!(texts.summary.starts_with("## Thema") && texts.transcript.starts_with("Hallo"));
+
+    // Posted later after all: one card with everything.
+    engine.share_own_recording("sommerfest", &key).await.unwrap();
+    let last = || engine.cached_chat("sommerfest").messages.pop().unwrap();
+    until("the card", || last().call.is_some_and(|c| c.recording.is_some() && c.has_summary && c.has_transcript)).await;
+    let items = recordings().await;
+    assert_eq!((items.len(), items[0].message_id), (1, last().id));
+    assert!(!items[0].call.as_ref().unwrap().private && items[0].own_ids.len() == 3);
+
+    // Its files are no files; links come from the messages.
+    let files = engine.media_page("sommerfest", MediaTab::Files, None).await.unwrap();
+    assert!(files.items.iter().all(|i| !i.attachment.as_ref().unwrap().name.starts_with("Recording")));
+    engine.send("sommerfest", "Der Plan: https://example.org/plan.", "media-link", None).await.unwrap();
+    let links = || async { engine.media_page("sommerfest", MediaTab::Links, None).await.unwrap().items };
+    for _ in 0..50 {
+        if links().await.iter().any(|i| i.url == "https://example.org/plan") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(links().await[0].url, "https://example.org/plan");
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -117,7 +117,7 @@ fn link_timestamp(link: &str) -> Option<i64> {
     query.split('&').find_map(|kv| kv.strip_prefix("timestamp=")?.parse().ok())
 }
 
-fn mime_of(name: &str) -> &'static str {
+pub(crate) fn mime_of(name: &str) -> &'static str {
     match name.rsplit_once('.').map_or("", |(_, e)| e) {
         "md" => "text/markdown",
         "ogg" => "audio/ogg",
@@ -419,7 +419,42 @@ impl Engine {
         self.drop_notice(s.id).await
     }
 
+    /// Posts own files of a recording for everybody, also what was kept before. Parts that
+    /// come later follow.
+    pub(crate) async fn post_own_recording(&self, token: &str, base: &str, files: Vec<(FileKind, FileAttachment)>) -> Result<()> {
+        if let Some(e) = self.weak_self().upgrade() {
+            // What a bot posted counts only once we know of it.
+            e.catch_up(token).await;
+        }
+        let mut parts: Vec<Stored> = files
+            .into_iter()
+            .map(|(kind, f)| Stored {
+                id: 0,
+                token: token.to_string(),
+                room_name: String::new(),
+                base: base.to_string(),
+                timestamp: 0,
+                what: What::File(kind, f),
+                share: None,
+            })
+            .collect();
+        // The recording first: the card in the chat starts with it.
+        parts.sort_by_key(|s| !matches!(s.what, What::File(FileKind::Recording, _)));
+        {
+            let _one = self.recordings.working.lock().await;
+            for s in &parts {
+                self.post_part(s).await?;
+            }
+        }
+        self.decide(&parts, Choice::Share);
+        Ok(())
+    }
+
+    /// `id` 0: there is no notification (any more).
     async fn drop_notice(&self, id: i64) -> Result<()> {
+        if id == 0 {
+            return Ok(());
+        }
         match self.client.dismiss_notification(id).await {
             Ok(()) | Err(Error::NotFound) => {
                 self.recordings.remove(id);

@@ -343,6 +343,43 @@ impl TalkClient {
             .collect())
     }
 
+    /// What was shared into a conversation, newest first: one kind (`media`, `file`,
+    /// `audio`, `voice`, `recording` …), below message `before`. Messages the user cannot
+    /// see are missing, so a page may be short; `last_given` is `None` at the end.
+    pub async fn shared_items(&self, token: &str, kind: &str, before: Option<i64>, limit: u32) -> Result<ChatBatch> {
+        let rb = self
+            .request(Method::GET, &format!("{SPREED}/v1/chat/{token}/share"))
+            .query(&[("objectType", kind)])
+            .query(&[("lastKnownMessageId", before.unwrap_or(0)), ("limit", limit.clamp(1, 200) as i64)]);
+        let (data, headers) = self.ocs::<serde_json::Value>(rb).await?;
+        Ok(ChatBatch { messages: message_list(data), last_given: header_i64(&headers, "X-Chat-Last-Given"), last_common_read: None })
+    }
+
+    /// The newest shared items of every kind, newest first (at most 20 each).
+    pub async fn shared_overview(&self, token: &str, limit: u32) -> Result<std::collections::HashMap<String, Vec<ChatMessage>>> {
+        let rb = self.request(Method::GET, &format!("{SPREED}/v1/chat/{token}/share/overview")).query(&[("limit", limit)]);
+        let (data, _) = self.ocs::<serde_json::Value>(rb).await?;
+        Ok(match data {
+            serde_json::Value::Object(kinds) => kinds.into_iter().map(|(k, v)| (k, message_list(v))).collect(),
+            _ => Default::default(),
+        })
+    }
+
+    /// The files directly in a folder of the user; empty when there is no such folder.
+    pub async fn list_folder(&self, user_id: &str, folder: &str) -> Result<Vec<DavFile>> {
+        let resp = self
+            .dav(propfind(), user_id, folder)
+            .header("Depth", "1")
+            .header(header::CONTENT_TYPE, "application/xml")
+            .body(PROPFIND_FILES)
+            .send()
+            .await?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(Vec::new());
+        }
+        Ok(dav_files(&check(resp).await?.text().await?))
+    }
+
     async fn chat_request(&self, rb: RequestBuilder) -> Result<ChatBatch> {
         let resp = rb.send().await?;
         if resp.status() == StatusCode::NOT_MODIFIED {
@@ -1457,6 +1494,65 @@ const RESPONSE_TIMEOUT: Duration = Duration::from_secs(180);
 
 const USER_STATUS: &str = "/ocs/v2.php/apps/user_status/api/v1/user_status";
 const PROPFIND_LENGTH: &str = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>"#;
+
+const PROPFIND_FILES: &str = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:getcontentlength/><d:getlastmodified/><oc:fileid/></d:prop></d:propfind>"#;
+
+/// A file in a folder listing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DavFile {
+    pub id: String,
+    pub name: String,
+    pub size: i64,
+    /// Unix seconds.
+    pub modified: i64,
+}
+
+/// Messages as a list or, as PHP writes an array with gaps, as an object. Newest first;
+/// what does not read as a message is left out.
+fn message_list(data: serde_json::Value) -> Vec<ChatMessage> {
+    let items: Vec<serde_json::Value> = match data {
+        serde_json::Value::Array(a) => a,
+        serde_json::Value::Object(o) => o.into_iter().map(|(_, v)| v).collect(),
+        _ => Vec::new(),
+    };
+    let mut messages: Vec<ChatMessage> = items.into_iter().filter_map(|m| serde_json::from_value(m).ok()).collect();
+    messages.sort_by_key(|m| std::cmp::Reverse(m.id));
+    messages
+}
+
+/// Folders have no length and are left out.
+fn dav_files(xml: &str) -> Vec<DavFile> {
+    xml.split("response>")
+        .filter_map(|part| {
+            let name = tag_text(part, "href>")?.trim_end_matches('/').rsplit('/').next()?;
+            Some(DavFile {
+                id: tag_text(part, "fileid>").unwrap_or_default().trim().to_string(),
+                name: decode_segment(name),
+                size: tag_text(part, "getcontentlength>")?.trim().parse().ok()?,
+                modified: tag_text(part, "getlastmodified>").map_or(0, http_date),
+            })
+        })
+        .collect()
+}
+
+fn decode_segment(s: &str) -> String {
+    let (b, mut out, mut i) = (s.as_bytes(), Vec::new(), 0);
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `Sun, 06 Nov 1994 08:49:37 GMT` as Unix seconds, 0 for anything else.
+fn http_date(text: &str) -> i64 {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let f: Vec<&str> = text.split_whitespace().collect();
+    let [_, day, month, year, time, _] = f[..] else { return 0 };
+    let Some(month) = MONTHS.iter().position(|m| *m == month) else { return 0 };
+    crate::call::unix_time(&format!("{year}-{:02}-{day}T{time}", month + 1))
+}
 
 fn propfind() -> Method {
     Method::from_bytes(b"PROPFIND").unwrap()

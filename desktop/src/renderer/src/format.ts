@@ -74,6 +74,29 @@ export function dayLabel(unix: number, nowMs: number = Date.now()): string {
   return date >= halfYear ? dayInHalfYear.format(date) : dayWithYear.format(date)
 }
 
+const month = new Intl.DateTimeFormat('de-DE', { month: 'long' })
+const monthWithYear = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' })
+
+/** Headings of the media overview (docs/media.md): Heute · Gestern · Diese Woche · Dieser Monat · November · Oktober 2025 */
+export function mediaSection(unix: number, nowMs: number = Date.now()): string {
+  const date = new Date(unix * 1000)
+  const now = new Date(nowMs)
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
+  if (days <= 0) return 'Heute'
+  if (days === 1) return 'Gestern'
+  // Monday is the first day.
+  if (days <= (now.getDay() + 6) % 7) return 'Diese Woche'
+  if (date.getFullYear() !== now.getFullYear()) return monthWithYear.format(date)
+  return date.getMonth() === now.getMonth() ? 'Dieser Monat' : month.format(date)
+}
+
+/** The first line of a summary in Markdown that is no heading, without its marks. */
+export function summaryLine(markdown: string): string {
+  const lines = markdown.split('\n').map((l) => l.trim()).filter(Boolean)
+  const line = lines.find((l) => !/^(#|\*\*[^*]+\*\*:?$)/.test(l)) ?? lines[0] ?? ''
+  return line.replace(/^(#+|[-*•]|\d+\.)\s+/, '').replace(/\*\*|__|`/g, '')
+}
+
 export function sameDay(a: number, b: number): boolean {
   return startOfDay(new Date(a * 1000)) === startOfDay(new Date(b * 1000))
 }

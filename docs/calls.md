@@ -191,7 +191,7 @@ Wer die Aufnahme gestartet hat, bekommt sie in seine Dateien. Andere sehen sie e
   - Player. Ein Video öffnet in Nextcloud („Video ansehen“).
   - „Transkript“ (bzw. „Zusammenfassung“) öffnet die Seite des Anrufs mit `recordingTexts(id)`.
   - **[Für alle in den Chat stellen]** → `shareRecording(id)`
-  - **[Nur für mich behalten]** → `dismissRecording(id)`, danach der Hinweis „Die Aufnahme bleibt in deinen Nextcloud-Dateien, im Talk-Ordner unter „Recording“.“
+  - **[Nur für mich behalten]** → `dismissRecording(id)`, danach der Hinweis „Du findest die Aufnahme in der Chat-Info bei den Medien unter „Aufnahmen“.“ (`docs/media.md`)
   - Ohne `canShare`: nur `failure` und [OK] → `dismissRecording(id)`.
 - **Systembenachrichtigung:** eine leise je Aufnahme, „Aufnahme bereit“ mit dem Namen des Chats. Am Handy kommt sie per Push (`docs/notifications.md`).
 
