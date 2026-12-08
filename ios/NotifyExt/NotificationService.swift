@@ -41,6 +41,21 @@ final class NotificationService: UNNotificationServiceExtension {
                     content.categoryIdentifier = Self.chatCategory
                     content.badge = NSNumber(value: SharedBadge.increment())
                 }
+            case .recording(let token, let nid, _):
+                // Recording, transcript and summary each push: one quiet entry per chat, the
+                // next takes its place (docs/notifications.md "Nach einer Aufnahme").
+                content.title = "Aufnahme bereit"
+                content.body = SharedRooms.names(account: found.accountId)[token] ?? ""
+                content.subtitle = line ?? ""
+                content.sound = nil
+                content.interruptionLevel = .passive
+                content.threadIdentifier = "\(found.accountId).recording.\(token)"
+                content.userInfo["account"] = found.accountId
+                content.userInfo["token"] = token
+                content.userInfo["nid"] = nid
+                content.userInfo["recording"] = true
+                replaceRecording(account: found.accountId, token: token)
+                return
             case .other(_, let text) where !text.isEmpty:
                 // Not Talk (also "Push testen"): a plain notification, a tap opens the app.
                 content.title = "Wolkenfunk"
@@ -55,6 +70,19 @@ final class NotificationService: UNNotificationServiceExtension {
         self.handler = nil
     }
 
+    private func replaceRecording(account: String, token: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { list in
+            let old = list.filter {
+                let info = $0.request.content.userInfo
+                return info["recording"] != nil && info["token"] as? String == token && info["account"] as? String == account
+            }
+            center.removeDeliveredNotifications(withIdentifiers: old.map(\.request.identifier))
+            DispatchQueue.main.async { self.serviceExtensionTimeWillExpire() }
+        }
+    }
+
+    /// Also hands over what is ready (`replaceRecording`).
     override func serviceExtensionTimeWillExpire() {
         if let handler, let content { handler(content) }
         handler = nil

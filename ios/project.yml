@@ -124,6 +124,7 @@ targets:
       - path: NotifyExt
       - path: TalkApp/Core/DeviceKeys.swift
       - path: TalkApp/Core/SharedBadge.swift
+      - path: TalkApp/Core/SharedRooms.swift
       - path: Generated/talk_ffi.swift
         group: Generated
     dependencies:

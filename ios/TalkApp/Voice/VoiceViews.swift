@@ -5,6 +5,7 @@ import UIKit
 // with ≥ 2 pt spacing and a position line, footer with duration, speed and message time).
 // Own code; only the proportions are Signal's.
 private let voiceWidth: CGFloat = 212
+private let textWidth: CGFloat = 276
 private let barWidth: CGFloat = 2
 private let barMinGap: CGFloat = 1.5
 private let barMaxHeight: CGFloat = 24
@@ -188,13 +189,61 @@ struct SpeedChip: View {
     }
 }
 
-/// A voice message (or any audio file) inside a bubble: button + waveform, then a footer with
-/// duration (remaining while playing), speed chip and `meta` (time, ticks) at the end.
+/// A voice message (or any audio file) inside a bubble: the player and, once there is one,
+/// what was said (docs/transcripts.md).
 struct VoiceBubble: View {
     let m: UiMessage
     let textColor: Color
     let metaColor: Color
     let own: Bool
+    var meta: MessageMeta?
+    var onToggleText: () -> Void = {}
+
+    private var voice: VoiceManager { SessionStore.shared.voice }
+
+    var body: some View {
+        let a = m.msg.attachment!
+        let transcribing = voice.transcribing.contains(voice.messageKey(m))
+        let withText = m.msg.transcript != nil || transcribing
+        VStack(alignment: .leading, spacing: 0) {
+            if !a.voiceMessage {
+                Text(a.name).font(.system(size: 12)).foregroundStyle(textColor).lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.bottom, 4)
+            }
+            AudioPlayerView(
+                source: voice.source(m), size: a.size, textColor: textColor, metaColor: metaColor, own: own,
+                label: "Sprachnachricht", pending: m.status != nil,
+                upload: m.status == .sending && (0..<0.999).contains(m.progress) ? m.progress : nil, meta: meta
+            )
+            if let t = m.msg.transcript {
+                TranscriptText(t: t, open: voice.openTexts.contains(voice.messageKey(m)), color: textColor, onToggle: onToggleText)
+            } else if transcribing {
+                Text("Wird transkribiert …")
+                    .font(.system(size: 13))
+                    .foregroundStyle(textColor.opacity(0.75))
+                    .modifier(TranscriptEdge(color: textColor))
+                    .accessibilityIdentifier("transcribing")
+            }
+        }
+        // With a text the bubble is 300 wide (12 at each side), narrower where that does not fit.
+        .frame(minWidth: withText ? nil : voiceWidth, idealWidth: withText ? textWidth : voiceWidth,
+               maxWidth: withText ? textWidth : voiceWidth)
+    }
+}
+
+/// Button and waveform, then a footer with duration (remaining while playing), speed chip and
+/// `meta` (time, ticks) at the end. As wide as it may be.
+struct AudioPlayerView: View {
+    let source: VoiceSource
+    let size: Int64
+    let textColor: Color
+    let metaColor: Color
+    var own = false
+    let label: String
+    /// Not sent yet: the file is on this device.
+    var pending = false
+    var upload: Float?
     var meta: MessageMeta?
 
     @State private var info: AudioInfo?
@@ -202,8 +251,7 @@ struct VoiceBubble: View {
     private var voice: VoiceManager { SessionStore.shared.voice }
 
     var body: some View {
-        let a = m.msg.attachment!
-        let key = voice.messageKey(m)
+        let key = source.key
         let player = voice.player
         let current = player.isCurrent(key)
         let shownInfo = info ?? voice.cachedInfo(key)
@@ -211,25 +259,19 @@ struct VoiceBubble: View {
         let position = current ? player.positionMs : 0
         let active = current && (player.playing || position > 0)
         let progress = duration > 0 ? min(1, max(0, Double(position) / Double(duration))) : 0
-        let uploading = m.status == .sending && (0..<0.999).contains(m.progress)
-        let auto = m.status != nil || a.size <= VoiceManager.autoFetchBytes || current
+        let auto = pending || size <= VoiceManager.autoFetchBytes || current
         let p = VoicePalette.make(own: own, text: textColor, active: active, dark: scheme == .dark)
 
         VStack(alignment: .leading, spacing: 0) {
-            if !a.voiceMessage {
-                Text(a.name).font(.system(size: 12)).foregroundStyle(textColor).lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.bottom, 4)
-            }
             HStack(spacing: 0) {
                 PlayButton(
                     playing: current && player.playing, loading: current && player.loading,
                     background: p.circle, tint: p.icon,
-                    upload: uploading ? m.progress : nil,
+                    upload: upload,
                     download: shownInfo == nil && !auto
-                ) { voice.toggle(m) }
+                ) { voice.toggle(source) }
                 Waveform(levels: shownInfo?.waveform, progress: progress, played: p.played, unplayed: p.unplayed) {
-                    voice.seek(m, fraction: $0)
+                    voice.seek(source, fraction: $0)
                 }
                 .padding(.leading, 12)
                 .padding(.trailing, 8)
@@ -253,14 +295,104 @@ struct VoiceBubble: View {
             .padding(.leading, 4)
             .padding(.top, 4)
         }
-        .frame(width: voiceWidth)
         .task(id: "\(key)|\(auto)") {
             guard shownInfo == nil, auto else { return }
-            info = await voice.loadInfo(m)
+            info = await voice.loadInfo(source)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Sprachnachricht \(Format.clock(duration))")
+        .accessibilityLabel("\(label) \(Format.clock(duration))")
         .accessibilityIdentifier("voice-bubble")
+    }
+}
+
+/// The fine line between player and text.
+private struct TranscriptEdge: ViewModifier {
+    let color: Color
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6)
+            .overlay(alignment: .top) { color.opacity(0.15).frame(height: 1) }
+            .padding(.top, 6)
+    }
+}
+
+/// What was said (docs/transcripts.md "Oberfläche"): short texts whole, long ones as their
+/// summary or the first three lines, with "Ganzer Text" / "Weniger".
+private struct TranscriptText: View {
+    let t: TranscriptView
+    let open: Bool
+    let color: Color
+    let onToggle: () -> Void
+
+    private static let font = Font.system(size: 13)
+    private static let threeLines = ceil(UIFont.systemFont(ofSize: 13).lineHeight * 3 + 4)
+
+    var body: some View {
+        if !t.text.isEmpty || !t.summary.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                if !t.summary.isEmpty {
+                    line(Text(Markdown.render(t.summary, markdown: true)))
+                    if open && !t.text.isEmpty { line(Text(t.text)).padding(.top, 4) }
+                    if !t.text.isEmpty { more }
+                } else if open {
+                    line(Text(t.text))
+                    more
+                } else {
+                    Offered(height: Self.threeLines) {
+                        ViewThatFits(in: .vertical) {
+                            line(Text(t.text))
+                            VStack(alignment: .leading, spacing: 4) {
+                                line(Text(t.text).lineLimit(3))
+                                more
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .tint(color)
+            .modifier(TranscriptEdge(color: color))
+        } else if !t.failure.isEmpty {
+            line(Text(t.failure))
+                .opacity(0.75)
+                .modifier(TranscriptEdge(color: color))
+        }
+    }
+
+    private func line(_ text: some View) -> some View {
+        text
+            .font(Self.font)
+            .lineSpacing(2)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("transcript")
+    }
+
+    /// A tap gesture, not a Button: that would swallow the long press of the list.
+    private var more: some View {
+        Text(open ? "Weniger" : "Ganzer Text")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(color.opacity(0.8))
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onToggle)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("transcript-more")
+    }
+}
+
+/// Offers its content `height` (for `ViewThatFits`) and takes the height it then has.
+private struct Offered: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: height))
     }
 }
 

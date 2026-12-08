@@ -196,7 +196,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             guard let token, token == store.activeToken else { return false }
             return store.runtime(account)?.account.id == store.activeId
         }
-        return open ? [] : [.banner, .list, .sound]
+        if open { return [] }
+        // Up to three pushes per recording: in front only the app's own entry has a banner.
+        return info["recording"] != nil && info["nid"] != nil ? [.list] : [.banner, .list, .sound]
     }
 
     /// A tap switches into the notification's account and opens the chat (not during a call).

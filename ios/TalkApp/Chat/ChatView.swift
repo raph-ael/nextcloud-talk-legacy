@@ -50,6 +50,9 @@ struct ChatView: View {
     @State private var suggesting = false
     @State private var closeSuggestions = 0
     @State private var startChat: MentionView?
+    /// The open page of a recorded call, and the chat's height (for the cards of recordings).
+    @State private var callPage: CallPageTarget?
+    @State private var height: CGFloat = 600
     @AppStorage("keyboard_height") private var keyboardHeight: Double = 300
 
     var body: some View {
@@ -61,7 +64,7 @@ struct ChatView: View {
             ? .loading
             : (chat != nil && chat?.hasMore == false && !messages.isEmpty ? .start : .none)
         let line = store.unreadLine?.token == token ? store.unreadLine : nil
-        let unread = line?.place(in: messages)
+        let unread = line?.place(in: messages, complete: line?.settled == true && chat?.loading == false && chat?.hasNewer == false)
         let openAt: OpenAt = {
             guard store.activeToken == token, let chat, !chat.loading else { return .wait }
             if let target = chat.openAt { return .message("id:\(target)") }
@@ -69,7 +72,8 @@ struct ChatView: View {
             // Only once the server page is in: the cache may not hold the new messages yet.
             guard line.settled else { return .wait }
             if let unread { return .row(unread.row.key) }
-            return line.base > 0 ? .oldest : .bottom
+            // Nothing counts (only transcripts were unread) and all of it is loaded: the end.
+            return line.base > 0 && chat.hasMore && (chat.oldestId ?? 0) > line.from ? .oldest : .bottom
         }()
         // Editing ends once the message was deleted meanwhile.
         let window = chat?.hasNewer == true
@@ -79,7 +83,7 @@ struct ChatView: View {
         } ?? false
 
         VStack(spacing: 0) {
-            RecordingBanners(notices: store.recordingNotices(for: token))
+            RecordingCards(notices: store.recordingNotices(for: token), maxHeight: height * 0.45) { callPage = CallPageTarget($0) }
             MessageList(
                 // Opening at a message: the chat's own page stays hidden until the window is in.
                 messages: chat?.opening == true ? [] : messages,
@@ -106,6 +110,7 @@ struct ChatView: View {
                     onNearBottom: { store.loadNewer(token) },
                     onQuote: { store.jump(token, to: $0) },
                     onMention: openMention,
+                    onOpenCall: { callPage = CallPageTarget($0) },
                     onSeen: { store.mentionsSeen(token, $0) },
                     onBottomChanged: { bottom in
                         atBottom = bottom
@@ -167,6 +172,7 @@ struct ChatView: View {
             .animation(.easeOut(duration: 0.15), value: chat?.mentions.isEmpty ?? true)
             bottomBar(room: room, searching: searching)
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
         .background(Talk.background)
         .ignoresSafeArea(.container, edges: panelOpen ? .bottom : [])
         .navigationBarTitleDisplayMode(.inline)
@@ -205,12 +211,14 @@ struct ChatView: View {
             pillShown = false
         }
         .confirmationDialog(
-            "Nachricht löschen?",
+            deleting?.call != nil ? "Aus dem Chat löschen?" : "Nachricht löschen?",
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible,
             presenting: deleting
         ) { m in
-            Button("Löschen", role: .destructive) { store.deleteMessage(token, m.id) }
+            Button("Löschen", role: .destructive) {
+                if let call = m.call { store.deleteCall(token, call) } else { store.deleteMessage(token, m.id) }
+            }
             Button("Abbrechen", role: .cancel) {}
         } message: { m in
             Text(Self.deleteQuestion(m))
@@ -230,6 +238,7 @@ struct ChatView: View {
             }
         }
         .sheet(item: $reactionsFor) { WhoReactedSheet(target: $0) }
+        .sheet(item: $callPage) { CallPage(target: $0) }
         .onDisappear {
             if menuFor != nil {
                 MessageMenuWindow.shared.close()
@@ -532,13 +541,16 @@ struct ChatView: View {
 
     /// Long press: reaction bar (when allowed) above the message, the actions below.
     private func openMenu(_ t: MessageMenuTarget, canReact: Bool) {
-        menuFor = t
         let msg = t.m.msg
+        let actions = messageActions(t.m, room: store.room(token))
+        // A recorded call without anything of ours.
+        if msg.call != nil && actions.isEmpty { return }
+        menuFor = t
         MessageMenuWindow.shared.show(
             MessageMenuOverlay(
                 target: t,
                 showBar: canReact && Reactions.reactable(t.m),
-                actions: messageActions(t.m, room: store.room(token)),
+                actions: actions,
                 safe: MessageMenuWindow.shared.safeArea,
                 onReact: { store.setReaction(token, msg.id, $0) },
                 onClose: {
@@ -563,6 +575,13 @@ struct ChatView: View {
         let canDelete = delivered && msg.deletable
             && (msg.isOwn ? canChat : room?.canDeleteOthers == true)
         var list: [MenuAction] = []
+        if let call = msg.call {
+            // docs/calls.md "Menü der Karte": only what the user posted of it can go.
+            if canChat && !call.ownIds.isEmpty {
+                list.append(MenuAction(id: "delete", label: "Löschen", icon: "trash", destructive: true) { deleting = msg })
+            }
+            return list
+        }
         if m.status == .failed || m.status == .waiting {
             list.append(MenuAction(id: "retry", label: "Erneut senden", icon: "arrow.clockwise") { store.retry(msg) })
         }
@@ -578,6 +597,14 @@ struct ChatView: View {
             })
         } else if !msg.text.isEmpty && msg.kind != .deleted {
             list.append(MenuAction(id: "copy", label: "Kopieren", icon: "doc.on.doc") { UIPasteboard.general.string = msg.text })
+        }
+        if let said = msg.transcript?.text, !said.isEmpty {
+            list.append(MenuAction(id: "copy-transcript", label: "Transkript kopieren", icon: "text.quote") {
+                UIPasteboard.general.string = said
+            })
+        }
+        if msg.transcribable && delivered && !store.voice.transcribing.contains(store.voice.messageKey(m)) {
+            list.append(MenuAction(id: "transcribe", label: "Transkribieren", icon: "text.bubble") { store.voice.transcribe(m) })
         }
         if !delivered {
             list.append(MenuAction(id: "delete", label: "Löschen", icon: "trash", destructive: true) { store.discard(msg) })
@@ -610,6 +637,9 @@ struct ChatView: View {
     }
 
     static func deleteQuestion(_ m: MessageView) -> String {
+        if m.call != nil {
+            return "Was du von diesem Anruf in den Chat gestellt hast, wird für alle gelöscht. Die Dateien bleiben in deiner Nextcloud."
+        }
         var text = m.isOwn
             ? "Sie wird für alle im Chat gelöscht."
             : "Die Nachricht von \(m.author) wird für alle im Chat gelöscht."

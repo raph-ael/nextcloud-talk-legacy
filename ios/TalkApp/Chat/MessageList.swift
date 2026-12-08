@@ -28,6 +28,8 @@ struct MessageListActions {
     var onQuote: (Int64) -> Void = { _ in }
     /// A mention of a person was tapped (docs/mentions.md "Antippen").
     var onMention: (MentionView) -> Void = { _ in }
+    /// The card of a recorded call was tapped: its page.
+    var onOpenCall: (MessageView) -> Void = { _ in }
     /// Messages of `MessageList.mentions` that were on screen at least half.
     var onSeen: ([Int64]) -> Void = { _ in }
     /// The newest message became visible (true) or was scrolled away from (false).
@@ -192,7 +194,9 @@ struct MessageList: UIViewRepresentable {
                         onRetry: actions.onRetry, onOpenImage: actions.onOpenImage,
                         onShowReactions: actions.onShowReactions,
                         marks: parent.marks, flash: parent.flashKey == m.key, onQuote: actions.onQuote,
-                        onMention: actions.onMention
+                        onMention: actions.onMention,
+                        onToggleText: { [weak self] in self?.toggleText(key) },
+                        onOpenCall: actions.onOpenCall
                     )
                     .scaleEffect(x: 1, y: -1)
                 }
@@ -332,6 +336,21 @@ struct MessageList: UIViewRepresentable {
             }
         }
 
+        /// "Ganzer Text" / "Weniger" under a voice message. Flipped, a row would grow upwards:
+        /// its top stays in place instead, so the text opens below the player.
+        private func toggleText(_ key: String) {
+            guard let view, let i = index[key] else { return }
+            let path = IndexPath(item: i, section: 0)
+            let top = view.layoutAttributesForItem(at: path).map { $0.frame.maxY - view.contentOffset.y }
+            SessionStore.shared.voice.toggleText(rows[i])
+            var snap = source.snapshot()
+            snap.reconfigureItems([.message(key)])
+            source.apply(snap, animatingDifferences: false)
+            view.layoutIfNeeded()
+            guard let top, let frame = view.layoutAttributesForItem(at: path)?.frame else { return }
+            view.setContentOffset(CGPoint(x: 0, y: clamp(frame.maxY - top, view)), animated: false)
+        }
+
         /// The newest visible message and how far its start lies from the offset.
         private func visibleAnchor() -> (key: String, delta: CGFloat)? {
             guard let view else { return nil }
@@ -450,7 +469,7 @@ struct MessageList: UIViewRepresentable {
 
         @objc private func longPress(_ g: UILongPressGestureRecognizer) {
             guard g.state == .began, let view, let (m, _) = message(at: g.location(in: view)),
-                  m.msg.kind != .system else { return }
+                  m.msg.kind != .system, m.msg.call?.ownIds.isEmpty != true else { return }
             Haptics.tap()
             // The keyboard goes first; the row has moved once it is down.
             if view.window?.endEditing(true) == true {

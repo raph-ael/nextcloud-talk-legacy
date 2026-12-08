@@ -94,10 +94,16 @@ struct MessageMenuOverlay: View {
                             .scaleEffect(shown ? 1 : 0.8, anchor: own ? .bottomTrailing : .bottomLeading)
                             .opacity(shown ? 1 : 0)
                     }
-                    Bubble(
-                        m: target.m, first: target.first, last: target.last, isGroup: target.isGroup,
-                        read: target.read, highlighted: false, onRetry: { _ in }, onOpenImage: { _, _ in }
-                    )
+                    Group {
+                        if target.m.msg.kind == .call {
+                            CallCardView(msg: target.m.msg)
+                        } else {
+                            Bubble(
+                                m: target.m, first: target.first, last: target.last, isGroup: target.isGroup,
+                                read: target.read, highlighted: false, onRetry: { _ in }, onOpenImage: { _, _ in }
+                            )
+                        }
+                    }
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { bubbleHeight = $0 }
                     .frame(height: layout.bubble > 0 ? layout.bubble : nil, alignment: .top)

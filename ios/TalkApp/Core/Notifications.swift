@@ -77,17 +77,41 @@ enum Notifications {
         }
     }
 
-    /// A finished recording (transcript, summary) while the app runs: quiet, tap opens the chat.
-    static func recording(_ o: Origin, _ n: RecordingNotice) {
+    /// A recording is ready while the app runs: one quiet entry per chat, like those the
+    /// extension makes from pushes (`recording` in userInfo), a tap opens the chat. In front
+    /// it takes the place of the push's entry (which shows no banner there); in the
+    /// background an entry that is there already stays.
+    static func recording(_ o: Origin, _ n: RecordingNotice, legacy: Bool, inFront: Bool) {
         let content = content(o, token: n.token, title: RecordingText.title(n), body: n.roomName)
         content.sound = nil
         content.interruptionLevel = .passive
-        content.threadIdentifier = "\(o.account).recording.\(n.token)"
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(o.account).recording.\(n.id)", content: content, trigger: nil))
+        content.userInfo["recording"] = true
+        let id = "\(o.account).recording.\(n.token)"
+        content.threadIdentifier = id
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { list in
+            let old = recordings(list, account: o.account, legacy: legacy, token: n.token)
+            guard inFront || old.isEmpty else { return }
+            center.removeDeliveredNotifications(withIdentifiers: old)
+            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        }
     }
 
-    static func removeRecording(account: String, _ id: Int64) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["\(account).recording.\(id)"])
+    nonisolated private static func recordings(_ list: [UNNotification], account: String, legacy: Bool, token: String) -> [String] {
+        list.filter { n in
+            let info = n.request.content.userInfo
+            return info["recording"] != nil && info["token"] as? String == token && belongs(n, to: account, legacy: legacy)
+        }
+        .map(\.request.identifier)
+    }
+
+    /// Decided on, or the chat with its card is open.
+    static func removeRecordings(account: String, legacy: Bool, token: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { list in
+            let old = recordings(list, account: account, legacy: legacy, token: token)
+            if !old.isEmpty { center.removeDeliveredNotifications(withIdentifiers: old) }
+        }
     }
 
     /// Whether a delivered notification belongs to this account; `legacy`: the account taken
@@ -97,10 +121,12 @@ enum Notifications {
         return a == account || (legacy && (a == nil || a == DeviceKeys.legacyId))
     }
 
-    /// The chat notifications of pushes (they carry `nid`) of one account.
+    /// The chat notifications of pushes (they carry `nid`) of one account; a recording does
+    /// not go when its chat is read.
     nonisolated private static func chats(_ list: [UNNotification], account: String, legacy: Bool) -> [UNNotification] {
         list.filter { n in
-            n.request.content.userInfo["nid"] != nil && n.request.content.userInfo["token"] is String
+            n.request.content.userInfo["nid"] != nil && n.request.content.userInfo["recording"] == nil
+                && n.request.content.userInfo["token"] is String
                 && belongs(n, to: account, legacy: legacy)
         }
     }
@@ -205,7 +231,8 @@ final class Toast {
         withAnimation { self.text = text }
         hide?.cancel()
         hide = Task {
-            try? await Task.sleep(for: .seconds(3))
+            // Longer texts stay longer.
+            try? await Task.sleep(for: .seconds(text.count > 60 ? 5 : 3))
             guard !Task.isCancelled else { return }
             withAnimation { self.text = nil }
         }
@@ -242,10 +269,12 @@ struct ToastOverlay: View {
                 if let text = toast.text {
                     Text(text)
                         .font(.subheadline)
+                        .multilineTextAlignment(.center)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
-                        .background(.black.opacity(0.8), in: Capsule())
+                        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 20))
+                        .padding(.horizontal, 24)
                         .padding(.bottom, max(0, toast.keyboard - geo.safeAreaInsets.bottom) + 90)
                         .transition(.opacity)
                         .accessibilityIdentifier("toast")

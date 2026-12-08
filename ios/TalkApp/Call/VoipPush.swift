@@ -55,6 +55,7 @@ final class VoipPush: NSObject, PKPushRegistryDelegate {
         case .chat: "chat"
         case .delete: "delete"
         case .deleteAll: "deleteAll"
+        case .recording: "recording"
         case .other(let app, _): "other \(app)"
         }
     }

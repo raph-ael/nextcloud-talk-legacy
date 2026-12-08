@@ -5,7 +5,7 @@ private let groupWindow: Int64 = 3 * 60
 /// Same author within three minutes on the same day: bubbles join (tighter corners).
 func continues(_ a: UiMessage?, _ b: UiMessage?) -> Bool {
     guard let a, let b else { return false }
-    if a.msg.kind == .system || b.msg.kind == .system { return false }
+    if [a, b].contains(where: { $0.msg.kind == .system || $0.msg.kind == .call }) { return false }
     return a.msg.actorId == b.msg.actorId && a.msg.isOwn == b.msg.isOwn
         && abs(b.msg.timestamp - a.msg.timestamp) <= groupWindow && Format.sameDay(a.msg.timestamp, b.msg.timestamp)
 }
@@ -32,6 +32,10 @@ struct MessageRow: View {
     var onQuote: (Int64) -> Void = { _ in }
     /// A mention of a person was tapped (docs/mentions.md "Antippen").
     var onMention: (MentionView) -> Void = { _ in }
+    /// "Ganzer Text" / "Weniger" under a voice message (docs/transcripts.md).
+    var onToggleText: () -> Void = {}
+    /// The page of a recorded call (docs/calls.md "Anruf im Chat").
+    var onOpenCall: (MessageView) -> Void = { _ in }
 
     var body: some View {
         let msg = m.msg
@@ -54,12 +58,14 @@ struct MessageRow: View {
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 32)
                     .padding(.vertical, 6)
+            } else if msg.kind == .call {
+                CallCardView(msg: msg, highlighted: highlighted, flash: flash) { onOpenCall(msg) }
             } else {
                 Bubble(
                     m: m, first: !continues(prev, m), last: !continues(m, next), isGroup: isGroup,
                     read: read, highlighted: highlighted, onRetry: onRetry, onOpenImage: onOpenImage,
                     onShowReactions: onShowReactions, marks: marks, flash: flash, onQuote: onQuote,
-                    onMention: onMention
+                    onMention: onMention, onToggleText: onToggleText
                 )
             }
         }
@@ -108,6 +114,7 @@ struct Bubble: View {
     var flash = false
     var onQuote: (Int64) -> Void = { _ in }
     var onMention: (MentionView) -> Void = { _ in }
+    var onToggleText: () -> Void = {}
 
     var body: some View {
         let msg = m.msg
@@ -205,7 +212,8 @@ struct Bubble: View {
                     } else if audio {
                         VoiceBubble(
                             m: m, textColor: textColor, metaColor: metaColor, own: own,
-                            meta: metaInVoice && showMeta ? MessageMeta(m: m, own: own, read: read, color: metaColor) : nil
+                            meta: metaInVoice && showMeta ? MessageMeta(m: m, own: own, read: read, color: metaColor) : nil,
+                            onToggleText: onToggleText
                         )
                         .padding(.bottom, msg.text.isEmpty ? 0 : 4)
                     } else if let a = attachment, !a.contactName.isEmpty {

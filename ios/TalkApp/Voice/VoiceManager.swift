@@ -15,6 +15,15 @@ struct RecordingUi: Equatable {
     var warn = false
 }
 
+/// Something the player can play: a message's audio or the recording of a call.
+struct VoiceSource {
+    let key: String
+    let title: String
+    let artist: String
+    /// The local file, downloaded once.
+    let file: @MainActor () async -> String?
+}
+
 /// Voice messages (port of Android `VoiceManager.kt`): Signal's hold / slide-to-cancel /
 /// slide-up-to-lock recording, drafts that survive interruptions and restarts, playback.
 ///
@@ -47,6 +56,10 @@ final class VoiceManager {
     /// Running fetch + analysis per message: not tied to a view, so scrolling or a cell
     /// reconfiguration does not cancel (and restart) the download.
     @ObservationIgnored private var infoTasks: [String: Task<AudioInfo?, Never>] = [:]
+    /// Transcripts shown whole ("Ganzer Text") and voice messages the server is turning into
+    /// text right now (docs/transcripts.md), by `messageKey`.
+    private(set) var openTexts = Set<String>()
+    private(set) var transcribing = Set<String>()
 
     init(store: SessionStore) {
         self.store = store
@@ -259,6 +272,7 @@ final class VoiceManager {
         drafts = drafts.filter { !$0.key.hasPrefix(prefix) }
         loadedDrafts = loadedDrafts.filter { !$0.hasPrefix(prefix) }
         infos = infos.filter { !$0.key.hasPrefix(prefix) }
+        openTexts = openTexts.filter { !$0.hasPrefix(prefix) }
     }
 
     // MARK: Playback
@@ -271,6 +285,10 @@ final class VoiceManager {
     func localFile(_ m: UiMessage) async -> String? {
         guard let a = m.msg.attachment else { return nil }
         if let local = m.localFile, m.status != nil || a.id.isEmpty { return local }
+        return await localFile(a)
+    }
+
+    private func localFile(_ a: FileAttachment) async -> String? {
         guard let s = session else { return nil }
         do {
             return try await s.fetchFile(path: a.path, size: a.size)
@@ -296,13 +314,13 @@ final class VoiceManager {
 
     func cachedInfo(_ key: String) -> AudioInfo? { infos[key] }
 
-    /// Downloads (if needed) and analyses a message's audio once.
-    func loadInfo(_ m: UiMessage) async -> AudioInfo? {
-        let key = messageKey(m)
+    /// Downloads (if needed) and analyses an audio file once.
+    func loadInfo(_ source: VoiceSource) async -> AudioInfo? {
+        let key = source.key
         if let hit = infos[key] { return hit }
         if let running = infoTasks[key] { return await running.value }
         let task = Task { [weak self] () -> AudioInfo? in
-            guard let self, let path = await self.localFile(m) else { return nil }
+            guard let self, let path = await source.file() else { return nil }
             return await self.info(key, path: path)
         }
         infoTasks[key] = task
@@ -313,14 +331,21 @@ final class VoiceManager {
 
     private func author(_ m: UiMessage) -> String { m.msg.author.isEmpty || m.msg.isOwn ? "Du" : m.msg.author }
 
-    func toggle(_ m: UiMessage) {
-        player.toggle(messageKey(m), title: "Sprachnachricht", artist: author(m)) { [weak self] in await self?.localFile(m) }
+    func source(_ m: UiMessage) -> VoiceSource {
+        VoiceSource(key: messageKey(m), title: "Sprachnachricht", artist: author(m)) { [weak self] in await self?.localFile(m) }
     }
 
-    func seek(_ m: UiMessage, fraction: Double) {
-        player.seek(messageKey(m), fraction: fraction, title: "Sprachnachricht", artist: author(m)) { [weak self] in
-            await self?.localFile(m)
-        }
+    /// A file that is not a message of its own: the recording of a call.
+    func source(_ a: FileAttachment) -> VoiceSource {
+        VoiceSource(key: "\(account)/file:\(a.id)", title: "Aufnahme", artist: "Anruf") { [weak self] in await self?.localFile(a) }
+    }
+
+    func toggle(_ s: VoiceSource) {
+        player.toggle(s.key, title: s.title, artist: s.artist, resolve: s.file)
+    }
+
+    func seek(_ s: VoiceSource, fraction: Double) {
+        player.seek(s.key, fraction: fraction, title: s.title, artist: s.artist, resolve: s.file)
     }
 
     func toggleDraft(_ d: VoiceDraft) {
@@ -339,6 +364,25 @@ final class VoiceManager {
               let i = messages.firstIndex(where: { messageKey($0) == key }) else { return }
         guard let next = messages[(i + 1)...].first(where: { $0.status == nil && $0.msg.attachment?.voiceMessage == true })
         else { return }
-        toggle(next)
+        toggle(source(next))
+    }
+
+    // MARK: Transcripts (docs/transcripts.md)
+
+    /// "Ganzer Text" / "Weniger".
+    func toggleText(_ m: UiMessage) {
+        let key = messageKey(m)
+        if openTexts.remove(key) == nil { openTexts.insert(key) }
+    }
+
+    /// "Transkribieren": the text comes with `messagesUpdated` and stays on this device.
+    func transcribe(_ m: UiMessage) {
+        let key = messageKey(m)
+        guard let s = session, transcribing.insert(key).inserted else { return }
+        Task {
+            let error = await s.transcribe(token: m.msg.token, messageId: m.msg.id)
+            transcribing.remove(key)
+            if let error { Toast.show(error) }
+        }
     }
 }

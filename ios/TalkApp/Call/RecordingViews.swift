@@ -20,32 +20,9 @@ enum RecordingText {
 
     static let announcement = "Dieser Anruf wird aufgezeichnet"
 
-    static func isFailure(_ k: RecordingNoticeKind) -> Bool {
-        switch k {
-        case .recordingFailed, .transcriptFailed, .summaryFailed: return true
-        case .recording, .transcript, .summary: return false
-        }
-    }
-
+    /// In the chat list and the notification.
     static func title(_ n: RecordingNotice) -> String {
-        let head: String = switch n.kind {
-        case .recording: "Aufnahme verfügbar"
-        case .transcript: "Transkript verfügbar"
-        case .summary: "Zusammenfassung verfügbar"
-        case .recordingFailed: "Aufnahme fehlgeschlagen"
-        case .transcriptFailed: "Transkript fehlgeschlagen"
-        case .summaryFailed: "Zusammenfassung fehlgeschlagen"
-        }
-        return n.fileName.isEmpty ? head : "\(head) · \(n.fileName)"
-    }
-
-    static func symbol(_ k: RecordingNoticeKind) -> String {
-        switch k {
-        case .recording: "record.circle"
-        case .transcript: "text.quote"
-        case .summary: "list.bullet.rectangle"
-        case .recordingFailed, .transcriptFailed, .summaryFailed: "exclamationmark.triangle"
-        }
+        n.canShare || n.failure.isEmpty ? "Aufnahme bereit" : n.failure
     }
 }
 
@@ -93,78 +70,110 @@ struct RecordingIndicator: View {
     }
 }
 
-/// Finished recordings, transcripts and summaries: in the conversation list (all, with the
-/// conversation's name) and in the chat (only its own).
-struct RecordingBanners: View {
+/// The user's recordings nobody else sees yet (docs/calls.md "Nach dem Anruf"), at the top of
+/// their chat: the newest, the others on demand. They scroll when they need more than
+/// `maxHeight`.
+struct RecordingCards: View {
     let notices: [RecordingNotice]
-    var showRoom = false
+    let maxHeight: CGFloat
+    let onOpen: (RecordingNotice) -> Void
+    @State private var all = false
 
     var body: some View {
         if !notices.isEmpty {
-            VStack(spacing: 6) {
-                ForEach(notices, id: \.id) { RecordingBanner(notice: $0, showRoom: showRoom) }
+            Capped(height: maxHeight) {
+                ViewThatFits(in: .vertical) {
+                    list
+                    ScrollView { list }
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
         }
+    }
+
+    private var list: some View {
+        let more = notices.count - 1
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(all ? notices : Array(notices.prefix(1)), id: \.id) { n in
+                RecordingNoticeCard(notice: n) { onOpen(n) }
+            }
+            if more > 0 {
+                TextLink(all ? "Weniger anzeigen" : more == 1 ? "1 weitere Aufnahme" : "\(more) weitere Aufnahmen",
+                         id: "recordings-more") { all.toggle() }
+                    .padding(.horizontal, 14)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 }
 
-struct RecordingBanner: View {
+private struct RecordingNoticeCard: View {
     let notice: RecordingNotice
-    let showRoom: Bool
+    let onOpen: () -> Void
     private var store: SessionStore { .shared }
 
     var body: some View {
-        let failed = RecordingText.isFailure(notice.kind)
-        let busy = store.recordingBusy.contains(notice.id)
+        let n = notice
+        let what = n.recording != nil ? "Aufnahme" : n.hasTranscript ? "Transkript" : "Zusammenfassung"
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: RecordingText.symbol(notice.kind))
-                    .font(.system(size: 16))
-                    .foregroundStyle(failed ? Talk.danger : Talk.accent)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(RecordingText.title(notice))
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Talk.onSurface)
-                        .lineLimit(2)
-                    if showRoom {
-                        Text(notice.roomName)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Talk.muted)
-                            .lineLimit(1)
-                    }
+            if n.canShare {
+                head(n.recorded.isEmpty ? what : "\(what) vom \(n.recorded)",
+                     (n.textsPosted ? "Die Aufnahme siehst nur du. Der Text steht schon im Chat." : "Nur du siehst sie.")
+                         + (n.failure.isEmpty ? "" : " \(n.failure)."))
+                if let file = n.recording { CallRecordingView(file: file) }
+                if n.hasTranscript || n.hasSummary {
+                    TextLink(n.hasTranscript ? "Transkript" : "Zusammenfassung", id: "recording-texts", action: onOpen)
                 }
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                if busy { ProgressView().controlSize(.small) }
-                if failed {
-                    Button("OK") { store.dismissRecording(notice) }
-                        .accessibilityValue(notice.fileName)
-                        .accessibilityIdentifier("recording-ok")
-                } else {
-                    Button("Verwerfen") { store.dismissRecording(notice) }
-                        .foregroundStyle(Talk.muted)
-                        .accessibilityValue(notice.fileName)
-                        .accessibilityIdentifier("recording-dismiss")
-                    if notice.canShare {
-                        Button("In Chat teilen") { store.shareRecording(notice) }
-                            .fontWeight(.semibold)
-                            .accessibilityValue(notice.fileName)
-                            .accessibilityIdentifier("recording-share")
-                    }
+                // Side by side where both fit, else the wider one on top.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { keep; share }
+                    VStack(spacing: 8) { share; keep }
                 }
+                .frame(maxWidth: .infinity)
+            } else {
+                head(n.failure.isEmpty ? "Aufnahme" : n.failure, n.recorded.isEmpty ? "" : "Anruf vom \(n.recorded)")
+                button("OK", id: "recording-ok", primary: false) { store.dismissRecording(n) }
             }
-            .font(.system(size: 14))
-            .buttonStyle(.borderless)
-            .disabled(busy)
         }
-        .padding(12)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .background(Talk.chip, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("recording-banner")
+        .accessibilityIdentifier("recording-card")
+    }
+
+    private func head(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Talk.onSurface)
+            if !text.isEmpty { Text(text).font(.system(size: 13)).foregroundStyle(Talk.muted) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var keep: some View {
+        button("Nur für mich behalten", id: "recording-keep", primary: false) { store.dismissRecording(notice) }
+    }
+
+    private var share: some View {
+        button("Für alle in den Chat stellen", id: "recording-share", primary: true) { store.shareRecording(notice) }
+    }
+
+    private func button(_ title: String, id: String, primary: Bool, action: @escaping () -> Void) -> some View {
+        let busy = store.recordingBusy.contains(notice.id)
+        return Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .lineLimit(1)
+                .foregroundStyle(primary ? .white : Talk.onSurface)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(primary ? Talk.bubbleOwn : Talk.surfaceVariant, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .opacity(busy ? 0.5 : 1)
+        .disabled(busy)
+        .accessibilityIdentifier(id)
     }
 }

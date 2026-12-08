@@ -82,9 +82,12 @@ struct UnreadLine: Equatable {
     }
 
     /// The message the line goes above and the number on it; nil while none counts.
-    func place(in messages: [UiMessage]) -> (row: UiMessage, count: Int)? {
+    /// `complete`: the end of the chat is loaded. Until then `base` helps; it may still count
+    /// transcripts that now stand with their voice message.
+    func place(in messages: [UiMessage], complete: Bool) -> (row: UiMessage, count: Int)? {
         guard let first = messages.first(where: counts) else { return nil }
-        return (first, max(base, messages.reduce(0) { $0 + (counts($1) ? 1 : 0) }))
+        let count = messages.reduce(0) { $0 + (counts($1) ? 1 : 0) }
+        return (first, complete ? count : max(base, count))
     }
 }
 
@@ -178,10 +181,13 @@ final class SessionStore {
     private(set) var participantsVersion: [String: Int] = [:]
     /// "Nicht stören" of the active account (docs/do-not-disturb.md).
     private(set) var dnd = DndView.unknown
-    /// Finished call recordings (and transcripts, summaries) waiting for "teilen"/"verwerfen".
+    /// The user's own recordings nobody else sees yet, newest first (docs/calls.md "Nach dem Anruf").
     private(set) var recordings: [RecordingNotice] = []
     /// Notices whose share/dismiss request is running.
     private(set) var recordingBusy = Set<Int64>()
+    /// Summaries that were posted as a file, for the cards of calls in the chats ("token/id").
+    private(set) var callSummaries: [String: String] = [:]
+    @ObservationIgnored private var callSummariesAsked = Set<String>()
     /// Scene in the foreground (marking read, failure notifications).
     var foreground = true
 
@@ -347,6 +353,7 @@ final class SessionStore {
                 list.removeAll { $0.id == a.id }
                 AccountList.save(list)
                 DeviceKeys.delete(for: a.id)
+                SharedRooms.remove(account: a.id)
             case .failed(let status):
                 Log.push.error("account \(a.id, privacy: .public) unreadable (\(status)), later")
                 unreadable = true
@@ -521,6 +528,7 @@ final class SessionStore {
         participantsVersion = [:]
         leaving = []
         recordingBusy = []
+        forgetCallSummaries()
     }
 
     /// Switch to another account (account menu, settings, notification). Locked while a
@@ -656,6 +664,7 @@ final class SessionStore {
         shareWrites[id]?.cancel()
         shareWrites[id] = nil
         ShareDirectory.remove(account: id)
+        SharedRooms.remove(account: id)
         ShareSuggestions.remove(account: id, tokens: rt.rooms.map(\.token))
         if !devRun {
             AccountList.save(AccountList.load().filter { $0.id != id })
@@ -680,6 +689,7 @@ final class SessionStore {
         recordings = []
         dnd = .unknown
         recordingBusy = []
+        forgetCallSummaries()
         unreadLine = nil
         groupInfoOpen = false
         participantsVersion = [:]
@@ -904,7 +914,10 @@ final class SessionStore {
             if active { recordings = items }
             // The first one after the start is the starting point; only later ids are new.
             if let known = rt.notifiedRecordings {
-                for n in items where !known.contains(n.id) { Notifications.recording(origin(id), n) }
+                let legacy = rt.account.dir == Self.legacyDir
+                for n in items where !known.contains(n.id) {
+                    Notifications.recording(origin(id), n, legacy: legacy, inFront: foreground)
+                }
             }
             rt.notifiedRecordings = (rt.notifiedRecordings ?? []).union(items.map(\.id))
         case .messagesAdded(let token, let messages):
@@ -1013,10 +1026,16 @@ final class SessionStore {
             try? await Task.sleep(for: .seconds(2))
             guard let self, !Task.isCancelled, let rt = self.runtimes[id] else { return }
             let entries = rt.rooms.map(Self.shareRoom)
-            await Task.detached { ShareDirectory.writeRooms(entries, account: id) }.value
+            let recent = rt.rooms.sorted { $0.lastActivity > $1.lastActivity }.prefix(SharedRooms.count)
+            let names = Dictionary(recent.map { ($0.token, $0.name) }, uniquingKeysWith: { a, _ in a })
+            await Task.detached {
+                ShareDirectory.writeRooms(entries, account: id)
+                SharedRooms.write(names, account: id)
+            }.value
             // Signed out meanwhile: `signOut` removed the account's part before this write.
             guard self.runtimes[id] != nil else {
                 ShareDirectory.remove(account: id)
+                SharedRooms.remove(account: id)
                 return
             }
             let keep = ShareDirectory.avatarRooms(entries).filter { $0.type != 6 }
@@ -1060,29 +1079,72 @@ final class SessionStore {
         recordings.filter { $0.token == token }
     }
 
-    /// "In Chat teilen": the core posts the file into the conversation.
+    /// "Für alle in den Chat stellen".
     func shareRecording(_ n: RecordingNotice) {
-        recordingAction(n) { try await $0.shareRecording(id: n.id) }
+        recordingAction(n, done: nil) { try await $0.shareRecording(id: n.id) }
     }
 
-    /// "Verwerfen" / "OK".
+    /// "Nur für mich behalten" / "OK".
     func dismissRecording(_ n: RecordingNotice) {
-        recordingAction(n) { try await $0.dismissRecording(id: n.id) }
+        let kept = "Die Aufnahme bleibt in deinen Nextcloud-Dateien, im Talk-Ordner unter „Recording“."
+        recordingAction(n, done: n.canShare ? kept : nil) { try await $0.dismissRecording(id: n.id) }
     }
 
-    private func recordingAction(_ n: RecordingNotice, _ f: @escaping (TalkSession) async throws -> Void) {
+    /// Summary and transcript of a recording that is still private.
+    func recordingTexts(_ id: Int64) async throws -> CallTexts {
+        guard let s = session else { throw CancellationError() }
+        return try await s.recordingTexts(id: id)
+    }
+
+    /// Summary and transcript of a call in the chat.
+    func callTexts(_ token: String, _ messageId: Int64) async throws -> CallTexts {
+        guard let s = session else { throw CancellationError() }
+        return try await s.callTexts(token: token, messageId: messageId)
+    }
+
+    func callSummary(_ m: MessageView) -> String {
+        guard let call = m.call else { return "" }
+        return call.summary.isEmpty ? callSummaries["\(m.token)/\(m.id)"] ?? "" : call.summary
+    }
+
+    /// The card of a call whose summary is a file: fetched once, again after an error.
+    func loadCallSummary(_ m: MessageView) async {
+        let key = "\(m.token)/\(m.id)"
+        guard let s = session, let call = m.call, call.hasSummary, call.summary.isEmpty,
+              callSummariesAsked.insert(key).inserted else { return }
+        // Not tied to the row: scrolling away must not cancel it.
+        Task {
+            let texts = try? await s.callTexts(token: m.token, messageId: m.id)
+            guard self.session === s else { return }
+            if let texts { callSummaries[key] = texts.summary } else { callSummariesAsked.remove(key) }
+        }
+    }
+
+    private func forgetCallSummaries() {
+        callSummaries = [:]
+        callSummariesAsked = []
+    }
+
+    private func recordingAction(
+        _ n: RecordingNotice, done: String?, _ f: @escaping (TalkSession) async throws -> Void
+    ) {
         guard let session, !recordingBusy.contains(n.id) else { return }
         recordingBusy.insert(n.id)
         Task {
             do {
                 try await f(session)
-                if let id = self.activeId { Notifications.removeRecording(account: id, n.id) }
+                if let done { Toast.show(done) }
+                if self.session === session, let id = self.activeId { self.removeRecordingEntries(id, n.token) }
             } catch {
                 Log.call.error("recording notice \(n.id): \(error.localizedDescription, privacy: .public)")
                 Toast.show(CallController.message(error, fallback: "Hat nicht geklappt"))
             }
             recordingBusy.remove(n.id)
         }
+    }
+
+    private func removeRecordingEntries(_ id: String, _ token: String) {
+        Notifications.removeRecordings(account: id, legacy: runtimes[id]?.account.dir == Self.legacyDir, token: token)
     }
 
     private func updateChat(_ token: String, _ f: (inout ChatState) -> Void) {
@@ -1180,6 +1242,7 @@ final class SessionStore {
         voice.loadDraft(token)
         if let id = activeId {
             Notifications.removeChats(account: id, legacy: runtimes[id]?.account.dir == Self.legacyDir, tokens: [token])
+            removeRecordingEntries(id, token)
         }
         if let messageId {
             // The line shows if it falls into the window; nothing is loaded towards it.
@@ -1416,7 +1479,7 @@ final class SessionStore {
               messages.contains(where: { $0.id > newest && !$0.isOwn && $0.kind != .system }) else { return }
         if let line = unreadLine, line.token == token {
             // A shown line counts them; while opening (server page not in) nothing changes.
-            guard line.settled, line.place(in: chat.messages) == nil else { return }
+            guard line.settled, !chat.messages.contains(where: line.counts) else { return }
             // A snapshot without a line: seen at the bottom, they must not raise one.
             if chatAtBottom && foreground {
                 unreadLine = nil
@@ -1677,6 +1740,19 @@ final class SessionStore {
         Task {
             if let error = await s.deleteMessage(token: token, messageId: messageId) {
                 Toast.show(error)
+            }
+        }
+    }
+
+    /// What the user posted of a recorded call (docs/calls.md "Anruf im Chat").
+    func deleteCall(_ token: String, _ call: CallCard) {
+        guard let s = session else { return }
+        Task {
+            for id in call.ownIds {
+                if let error = await s.deleteMessage(token: token, messageId: id) {
+                    Toast.show(error)
+                    break
+                }
             }
         }
     }

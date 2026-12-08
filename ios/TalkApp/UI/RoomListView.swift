@@ -35,12 +35,6 @@ struct RoomListView: View {
                     .listRowBackground(Talk.background)
                     .accessibilityHidden(true)
                     .id(Self.top)
-                if !store.recordings.isEmpty {
-                    RecordingBanners(notices: store.recordings, showRoom: true)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Talk.background)
-                }
                 ForEach(sections, id: \.id) { section in
                     if section.title.isEmpty {
                         rows(section, now: context.date)
@@ -356,7 +350,7 @@ private struct RoomRow: View {
                         .lineLimit(1)
                 }
                 HStack(alignment: .top, spacing: 6) {
-                    preview
+                    (recording + preview)
                         .font(.system(size: 14))
                         .foregroundStyle(Talk.muted)
                         .lineLimit(2, reservesSpace: true)
@@ -378,6 +372,12 @@ private struct RoomRow: View {
 
     /// The count is grey at "Aus", and at "Nur Erwähnungen" unless we were mentioned.
     private var quiet: Bool { muted || (room.notificationLevel == 2 && !room.unreadMention) }
+
+    /// The user's own recording waits in the chat (docs/calls.md "Nach dem Anruf").
+    private var recording: Text {
+        guard let n = SessionStore.shared.recordingNotices(for: room.token).first else { return Text("") }
+        return Text("\(RecordingText.title(n)) · ").fontWeight(.medium).foregroundColor(Talk.accent)
+    }
 
     private var preview: Text {
         guard let last = room.lastMessage else { return Text("") }

@@ -76,14 +76,12 @@ final class RecordingFlowTests: XCTestCase {
         wait(app.buttons["call-hangup"].firstMatch, "exists == false", timeout: 10, "call closed")
     }
 
-    /// We start and stop an audio recording; afterwards the chat shows the notices: the
-    /// recording is shared into the chat, transcript/summary (or failures) are dismissed.
-    /// Only notices of this recording are touched (file names carry its start time; the
-    /// bot account may hold notices of other clients' tests).
+    /// We start and stop an audio recording; afterwards the chat shows its private card, the
+    /// newest on top, and "Für alle in den Chat stellen" turns it into the card of the call.
     func testOwnRecordingAndNotices() {
         let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH-mm"
-        let ours = "value >= 'Recording \(f.string(from: Date()))'"
+        f.dateFormat = "d.M.yyyy"
+        let day = f.string(from: Date())
         callBot()
         let more = app.buttons["call-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 10), "no recording controls (canRecord)")
@@ -103,20 +101,13 @@ final class RecordingFlowTests: XCTestCase {
         app.buttons["call-hangup"].firstMatch.tap()
         wait(app.buttons["call-hangup"].firstMatch, "exists == false", timeout: 10, "call closed")
 
-        // The recording arrives as a notice (the core polls every 30 s after our recording).
-        let share = app.buttons.matching(NSPredicate(format: "identifier == 'recording-share' AND value ENDSWITH '.ogg' AND \(ours)")).firstMatch
-        XCTAssertTrue(share.waitForExistence(timeout: 240), "no recording notice")
+        // The recording arrives as a private card (the core polls every 30 s after our recording).
+        let card = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Aufnahme vom \(day)")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 240), "no recording card")
         shot("notice-recording")
-        share.tap()
-        wait(share, "exists == false", timeout: 30, "notice gone after sharing")
-        // Transcript and summary (or their failures) follow after about a minute.
-        for _ in 0..<2 {
-            let next = app.buttons.matching(NSPredicate(format: "identifier IN {'recording-dismiss', 'recording-ok'} AND \(ours)")).firstMatch
-            guard next.waitForExistence(timeout: 150) else { break }
-            shot("notice-followup")
-            next.tap()
-            sleep(3)
-        }
+        app.buttons["recording-share"].firstMatch.tap()
+        wait(card, "exists == false", timeout: 30, "card gone after sharing")
+        XCTAssertTrue(app.descendants(matching: .any)["call-card"].firstMatch.waitForExistence(timeout: 60), "no call card")
         shot("notices-done")
     }
 }
