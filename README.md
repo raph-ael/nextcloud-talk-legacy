@@ -164,7 +164,10 @@ Prüfsummen: [SHA256SUMS](https://pkg.wolkenfunk.org/android/SHA256SUMS)
   Bildschirm.
 - **Benachrichtigungen, die ankommen.** Auf Android melden sich Nachrichten und Anrufe auch bei
   beendeter App. Du antwortest direkt aus der Benachrichtigung oder markierst den Chat als gelesen.
-  „Nicht stören“ aus deinem Nextcloud-Status wird beachtet.
+  „Nicht stören“ stellst du mit Dauer oder nach deiner Arbeitszeit ein, es gilt auf allen Geräten.
+- **Sehen, wer da ist.** Ein Punkt am Avatar zeigt, wer online, abwesend oder beschäftigt ist. Dazu
+  kommen Statusmeldungen wie „🏡 Homeoffice“. Wer das nicht möchte, zeigt sich als offline.
+- **Medienübersicht je Chat:** Bilder, Dateien, Aufnahmen und Links an einem Ort.
 - **Mehrere Konten.** Du bist mit mehreren Nextclouds gleichzeitig angemeldet und wechselst über
   deinen Avatar. Eine Zahl daran zeigt, wo Neues wartet, und Anrufe klingeln in jedem Konto.
 - **Offline nutzbar.** Chats liegen auf dem Gerät. Was du ohne Netz schreibst, geht raus, sobald
