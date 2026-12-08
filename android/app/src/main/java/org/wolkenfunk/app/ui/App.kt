@@ -66,7 +66,7 @@ fun TalkApp(sessions: SessionManager) {
                 // „Chat-Ordner“ over the list: "" is the page, else the own folder to edit.
                 var folderPage by rememberSaveable { mutableStateOf<String?>(null) }
                 var infoFor by rememberSaveable { mutableStateOf<String?>(null) }
-                // Group settings belong to the open chat, or come over the list from the chat menu.
+                // Group settings and „Chat-Info“ belong to the open chat, or come over the list from the chat menu.
                 if (infoFor != null && active != null && infoFor != active) infoFor = null
                 BackHandler(enabled = active != null) { sessions.closeRoom() }
                 // A chat left through a mention keeps its view (place in the list, search) for
@@ -148,7 +148,16 @@ fun TalkApp(sessions: SessionManager) {
                     enter = slideInHorizontally { it },
                     exit = slideOutHorizontally { it },
                 ) {
-                    lastInfoRoom?.let { r -> GroupInfoScreen(sessions, infoRoom ?: r, onBack = { infoFor = null }) }
+                    lastInfoRoom?.let { r ->
+                        val shown = infoRoom ?: r
+                        // „Im Chat anzeigen“ in the media overview: the pages go, the chat stands at the message.
+                        val showInChat: (Long) -> Unit = { id ->
+                            infoFor = null
+                            sessions.openRoomAt(shown.token, id)
+                        }
+                        if (isGroupRoom(shown)) GroupInfoScreen(sessions, shown, onBack = { infoFor = null }, onShowInChat = showInChat)
+                        else ChatInfoScreen(sessions, shown, onBack = { infoFor = null }, onShowInChat = showInChat)
+                    }
                 }
                 // Opening a chat from the flow closes it underneath.
                 if (composing && active != null) composing = false

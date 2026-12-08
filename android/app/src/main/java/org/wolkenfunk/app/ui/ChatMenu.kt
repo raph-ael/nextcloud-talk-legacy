@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -156,9 +157,8 @@ private fun MainEntries(
         onClick = { onOpen(MenuSheet.NOTIFICATIONS) },
         trailing = arrow,
     )
-    if (room.roomType.toInt() == 2 || room.roomType.toInt() == 3) {
-        SettingRow(Icons.Filled.Settings, "Gruppeneinstellungen", onClick = onGroupSettings)
-    }
+    if (isGroupRoom(room)) SettingRow(Icons.Filled.Settings, "Gruppeneinstellungen", onClick = onGroupSettings)
+    else SettingRow(Icons.Outlined.Info, "Chat-Info", onClick = onGroupSettings)
 }
 
 /** „Ordner wählen“: own folders with ticks; a tap toggles and the sheet stays open. */

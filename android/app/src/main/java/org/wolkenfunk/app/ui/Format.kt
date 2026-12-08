@@ -56,6 +56,37 @@ fun dayLabel(unix: Long): String {
 
 fun sameDay(a: Long, b: Long): Boolean = date(a) == date(b)
 
+/** Headings of the media overview (docs/media.md): Heute · Gestern · Diese Woche · Dieser Monat · November · Oktober 2025 */
+fun mediaSection(unix: Long, today: LocalDate = LocalDate.now(zone)): String {
+    val day = date(unix)
+    val days = ChronoUnit.DAYS.between(day, today)
+    val month = day.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, de)
+    return when {
+        days <= 0 -> "Heute"
+        days == 1L -> "Gestern"
+        // Monday is the first day.
+        days <= today.dayOfWeek.value - 1 -> "Diese Woche"
+        day.year != today.year -> "$month ${day.year}"
+        day.month == today.month -> "Dieser Monat"
+        else -> month
+    }
+}
+
+/** A time of the core without zone („2026-12-07T22:15:19“) as local time; null when it is none. */
+fun localSeconds(time: String): Long? =
+    runCatching { java.time.LocalDateTime.parse(time).atZone(zone).toEpochSecond() }.getOrNull()
+
+private val summaryHeading = Regex("^(#|\\*\\*[^*]+\\*\\*:?$)")
+private val summaryLead = Regex("^(#+|[-*•]|\\d+\\.)\\s+")
+private val summaryMarks = Regex("\\*\\*|__|`")
+
+/** The first line of a summary in Markdown that is no heading, without its marks. */
+fun summaryLine(markdown: String): String {
+    val lines = markdown.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    val line = lines.firstOrNull { !summaryHeading.containsMatchIn(it) } ?: lines.firstOrNull().orEmpty()
+    return line.replace(summaryLead, "").replace(summaryMarks, "")
+}
+
 private val palette = listOf(
     Color(0xFFD0463B), Color(0xFFD9822B), Color(0xFF3D9A50), Color(0xFF2C7BD6),
     Color(0xFF6B5BD2), Color(0xFFC2408F), Color(0xFF2A9A9E), Color(0xFF8A7350),

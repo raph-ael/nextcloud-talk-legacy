@@ -303,9 +303,11 @@ class VoiceManager(
         }
     }
 
-    fun toggleFile(a: FileAttachment) = player.toggle(fileKey(a), "Aufnahme", "Anruf") { localFile(a) }
+    fun toggleFile(a: FileAttachment, what: String = "Aufnahme", from: String = "Anruf") =
+        player.toggle(fileKey(a), what, from) { localFile(a) }
 
-    fun seekFile(a: FileAttachment, fraction: Float) = player.seek(fileKey(a), fraction, "Aufnahme", "Anruf") { localFile(a) }
+    fun seekFile(a: FileAttachment, fraction: Float, what: String = "Aufnahme", from: String = "Anruf") =
+        player.seek(fileKey(a), fraction, what, from) { localFile(a) }
 
     fun toggleDraft(d: VoiceDraft) = player.toggle(draftKey(d), "Entwurf", "Sprachnachricht") { d.path }
 

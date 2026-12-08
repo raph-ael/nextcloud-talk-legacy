@@ -1,5 +1,6 @@
 package org.wolkenfunk.app
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -84,6 +85,9 @@ import uniffi.talk_ffi.LoginFlow
 import uniffi.talk_ffi.EditDraft
 import uniffi.talk_ffi.MentionCandidate
 import uniffi.talk_ffi.MentionPick
+import uniffi.talk_ffi.MediaPage
+import uniffi.talk_ffi.MediaSummary
+import uniffi.talk_ffi.MediaTab
 import uniffi.talk_ffi.MessageKind
 import uniffi.talk_ffi.MessageView
 import uniffi.talk_ffi.PendingMessage
@@ -192,9 +196,15 @@ data class Jump(val token: String, val messageId: Long, val seq: Int, val ready:
  */
 data class UnreadLine(val token: String, val from: Long, val base: Int)
 
-/** Counts for the Ungelesen-Linie: delivered, after [from], not own, no system message. */
+/**
+ * New for the reader (docs/chat.md): not own, no system message, and not [returned][MessageView.returned],
+ * a text that stands alone again because its voice message or call card was deleted.
+ */
+fun MessageView.isNewForReader(): Boolean = !isOwn && kind != MessageKind.SYSTEM && !returned
+
+/** Counts for the Ungelesen-Linie: delivered, after [from], and [new for the reader][isNewForReader]. */
 fun countsUnread(m: UiMessage, from: Long): Boolean =
-    m.status == null && m.msg.id > from && !m.msg.isOwn && m.msg.kind != MessageKind.SYSTEM
+    m.status == null && m.msg.id > from && m.msg.isNewForReader()
 
 /** An account for the account menu and the settings (docs/accounts.md). */
 data class AccountView(
@@ -1037,6 +1047,47 @@ class SessionManager(private val context: Context) {
         return texts { it.callTexts(token, messageId) }.onSuccess { callTextCache.put(key, it) }
     }
 
+    // --- media overview (docs/media.md) -------------------------------------------------
+
+    /** The newest pictures of a chat and whether it has recorded calls; null when that failed. */
+    suspend fun mediaSummary(token: String): MediaSummary? {
+        val s = session ?: return null
+        return try { s.mediaSummary(token) } catch (e: CoreException) { null }
+    }
+
+    /** One page of a tab, newest first; null when it could not be loaded. */
+    suspend fun mediaPage(token: String, tab: MediaTab, cursor: Long?): MediaPage? {
+        val s = session ?: return null
+        return try { s.mediaPage(token, tab, cursor) } catch (e: CoreException) { null }
+    }
+
+    /** Summary and transcript of a recorded call of the overview. */
+    suspend fun mediaCallTexts(token: String, key: String): Result<CallTexts> = texts { it.mediaCallTexts(token, key) }
+
+    /** The recording of an entry that came without one, if there is any. */
+    suspend fun mediaCallRecording(token: String, key: String): FileAttachment? {
+        val s = session ?: return null
+        return try { s.mediaCallRecording(token, key) } catch (e: CoreException) { null }
+    }
+
+    /** Posts a kept recording to the chat; an error text when that failed. */
+    suspend fun shareOwnRecording(token: String, key: String): String? {
+        val s = session ?: return "Keine Verbindung zum Server"
+        return try {
+            s.shareOwnRecording(token, key)
+            null
+        } catch (e: CoreException) {
+            coreMessage(e, "Teilen nicht möglich")
+        }
+    }
+
+    /** Deletes own messages one after the other, until one fails; its error text then. */
+    suspend fun deleteOwn(token: String, ids: List<Long>): String? {
+        val s = session ?: return "Keine Verbindung zum Server"
+        for (id in ids) s.deleteMessage(token, id)?.let { return it }
+        return null
+    }
+
     private suspend fun texts(load: suspend (TalkSession) -> CallTexts): Result<CallTexts> {
         val s = session ?: return Result.failure(Exception("Keine Verbindung zum Server"))
         return try {
@@ -1329,18 +1380,18 @@ class SessionManager(private val context: Context) {
         if (chat.hasNewer) {
             // A window is never at the bottom: the line starts above the first message kept
             // for its end, unless the line from opening counts unread ones already.
-            val fresh = incoming.filter { !it.isOwn && it.kind != MessageKind.SYSTEM }
+            val fresh = incoming.filter { it.isNewForReader() }
             if (fresh.isEmpty()) return
             val counting = line != null && (
                 line.base > 0 || chat.messages.any { countsUnread(it, line.from) } ||
-                    chat.held.any { it.id > line.from && !it.isOwn && it.kind != MessageKind.SYSTEM }
+                    chat.held.any { it.id > line.from && it.isNewForReader() }
                 )
             if (!counting) _state.update { it.copy(unreadLine = UnreadLine(token, fresh.minOf { m -> m.id } - 1, 0)) }
             return
         }
         if (!chat.synced) return
         val newest = chat.messages.lastOrNull { it.status == null }?.msg?.id ?: return
-        if (incoming.none { it.id > newest && !it.isOwn && it.kind != MessageKind.SYSTEM }) return
+        if (incoming.none { it.id > newest && it.isNewForReader() }) return
         if (line != null && chat.messages.any { countsUnread(it, line.from) }) return
         val inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         val next = if (!chatAtBottom || !inFront) UnreadLine(token, newest, 0) else null
@@ -2276,7 +2327,30 @@ class SessionManager(private val context: Context) {
      * „Empfangene Datei öffnen“). The core keeps the file, so the next time needs no network.
      * A second tap meanwhile does nothing.
      */
-    fun openFile(a: FileAttachment) {
+    fun openFile(a: FileAttachment) = handOver(a) { uri, type ->
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, type)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(view)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "Keine App zum Öffnen von ${a.name}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** „Teilen“ in the media overview (docs/media.md): the fetched file goes to the system's share sheet. */
+    fun shareFile(a: FileAttachment) = handOver(a) { uri, type ->
+        val send = Intent(Intent.ACTION_SEND)
+            .setType(type)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // The sheet shows a preview: it reads the file through the clip.
+        send.clipData = ClipData.newRawUri(a.name, uri)
+        runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** Fetches [a] once and gives [then] its address for other apps and its type. */
+    private fun handOver(a: FileAttachment, then: (Uri, String) -> Unit) {
         val rt = active ?: return
         val key = "${rt.id}|${a.id}"
         if (openingFiles.put(key, true) != null) return
@@ -2295,15 +2369,8 @@ class SessionManager(private val context: Context) {
             // Loaded while the app went to the background: it is there for the next tap.
             if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", shared)
-            val view = Intent(Intent.ACTION_VIEW)
-                // A contact goes to the contacts app, which knows the card by this type.
-                .setDataAndType(uri, if (a.contactName.isNotEmpty()) "text/x-vcard" else a.mimetype.ifBlank { "application/octet-stream" })
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                context.startActivity(view)
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(context, "Keine App zum Öffnen von ${a.name}", Toast.LENGTH_SHORT).show()
-            }
+            // A contact goes to the contacts app, which knows the card by this type.
+            then(uri, if (a.contactName.isNotEmpty()) "text/x-vcard" else a.mimetype.ifBlank { "application/octet-stream" })
         }
     }
 
@@ -2479,6 +2546,26 @@ class SessionManager(private val context: Context) {
         return bitmap
     }
 
+    /** What the full-screen viewer shows first: the chat preview if it was loaded, else the small one. */
+    fun cachedImage(fileId: String): ImageBitmap? = cachedPreview(fileId) ?: cachedThumbnail(fileId)
+
+    fun cachedThumbnail(fileId: String): ImageBitmap? = active?.let { previews.get("${it.id}|$fileId|small") }
+
+    /** Small preview for the tiles of the media overview (docs/media.md). */
+    suspend fun thumbnail(fileId: String): ImageBitmap? {
+        val rt = active ?: return null
+        val key = "${rt.id}|$fileId|small"
+        previews.get(key)?.let { return it }
+        val bytes = try {
+            rt.session.filePreview(fileId, THUMBNAIL_PX.toUInt(), THUMBNAIL_PX.toUInt())
+        } catch (e: CoreException) {
+            return null
+        }
+        val bitmap = withContext(Dispatchers.Default) { decodeBytes(bytes, THUMBNAIL_PX) } ?: return null
+        previews.put(key, bitmap)
+        return bitmap
+    }
+
     /** Large version for the full-screen viewer (not cached). */
     suspend fun fullImage(fileId: String): ImageBitmap? {
         val s = session ?: return null
@@ -2522,6 +2609,7 @@ class SessionManager(private val context: Context) {
         /** Requested preview size; the server keeps the aspect ratio inside this box. */
         const val PREVIEW_PX = 1024
         const val FULL_PX = 2048
+        const val THUMBNAIL_PX = 384
         const val PREVIEW_CACHE_BYTES = 48 * 1024 * 1024
         /** How long a call push waits for the ringing to start. */
         const val RING_WAIT_MS = 3_000L

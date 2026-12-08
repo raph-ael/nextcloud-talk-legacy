@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.wolkenfunk.app.SessionManager
 import uniffi.talk_ffi.CallTexts
 import uniffi.talk_ffi.FileAttachment
@@ -77,6 +79,8 @@ class CallPageTarget(
     val title: String,
     val recorded: String,
     val recording: FileAttachment?,
+    /** Asks for the recording when the entry came without one (docs/media.md). */
+    val loadRecording: (suspend () -> FileAttachment?)? = null,
     val load: suspend () -> Result<CallTexts>,
 )
 
@@ -228,16 +232,26 @@ fun CallCardRow(
     }
 }
 
-/** The page of a call: player, summary and the whole transcript, each with „Kopieren“. Lies over the chat. */
+/**
+ * The page of a call: player, summary and the whole transcript, each with „Kopieren“. Lies
+ * over the chat. [below] comes under the player (the media overview's „Die Aufnahme hast nur du.“).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CallPage(sessions: SessionManager, target: CallPageTarget, onClose: () -> Unit) {
+fun CallPage(
+    sessions: SessionManager,
+    target: CallPageTarget,
+    below: @Composable ColumnScope.() -> Unit = {},
+    onClose: () -> Unit,
+) {
     val colors = LocalTalkColors.current
     val onSurface = MaterialTheme.colorScheme.onSurface
     val keyboard = LocalSoftwareKeyboardController.current
     var texts by remember(target) { mutableStateOf<Result<CallTexts>?>(null) }
+    var found by remember(target) { mutableStateOf<FileAttachment?>(null) }
     LaunchedEffect(target) {
         keyboard?.hide()
+        target.loadRecording?.let { load -> launch { found = load() } }
         texts = target.load()
     }
     BackHandler(onBack = onClose)
@@ -272,7 +286,8 @@ fun CallPage(sessions: SessionManager, target: CallPageTarget, onClose: () -> Un
                 .navigationBarsPadding()
                 .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
         ) {
-            target.recording?.let { CallRecording(sessions, it, onSurface) }
+            (target.recording ?: found)?.let { CallRecording(sessions, it, onSurface) }
+            below()
             val result = texts
             val loaded = result?.getOrNull()
             when {

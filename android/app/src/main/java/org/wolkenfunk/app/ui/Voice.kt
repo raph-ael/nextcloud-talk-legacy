@@ -451,20 +451,29 @@ private fun Transcript(t: TranscriptView, key: String, textColor: Color) {
  * account. A large one is only fetched once it is played.
  */
 @Composable
-fun FilePlayer(voice: VoiceManager, file: FileAttachment, textColor: Color, modifier: Modifier = Modifier, onLongPress: () -> Unit = {}) {
+fun FilePlayer(
+    voice: VoiceManager,
+    file: FileAttachment,
+    textColor: Color,
+    modifier: Modifier = Modifier,
+    /** What it is and whose, for the screen reader and the playback notification. */
+    what: String = "Aufnahme",
+    from: String = "Anruf",
+    onLongPress: () -> Unit = {},
+) {
     Box(modifier.widthIn(max = VoiceTextWidth).fillMaxWidth()) {
         PlayerRows(
             voice,
             voice.fileKey(file),
             auto = file.size <= VoiceManager.AUTO_FETCH_BYTES,
             resolve = { voice.localFile(file) },
-            label = "Aufnahme",
+            label = what,
             textColor = textColor,
             metaColor = textColor.copy(alpha = 0.75f),
             own = false,
             upload = null,
-            onToggle = { voice.toggleFile(file) },
-            onSeek = { voice.seekFile(file, it) },
+            onToggle = { voice.toggleFile(file, what, from) },
+            onSeek = { voice.seekFile(file, it, what, from) },
             onLongPress = onLongPress,
             meta = null,
         )

@@ -129,6 +129,7 @@ import org.wolkenfunk.app.UiMessage
 import org.wolkenfunk.app.UiState
 import org.wolkenfunk.app.ChatState
 import org.wolkenfunk.app.countsUnread
+import org.wolkenfunk.app.isNewForReader
 import uniffi.talk_ffi.MessageKind
 import uniffi.talk_ffi.MessageView
 import uniffi.talk_ffi.RoomView
@@ -407,7 +408,7 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                     }
                 },
                 title = {
-                    val groupRoom = room.roomType.toInt() in setOf(2, 3)
+                    val infoLabel = if (isGroupRoom(room)) "Gruppeneinstellungen" else "Chat-Info"
                     if (searchText != null) {
                         val focus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { focus.requestFocus() }
@@ -427,14 +428,11 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                         )
                     } else Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = if (groupRoom) {
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClickLabel = "Gruppeneinstellungen", onClick = onOpenInfo)
-                                .semantics(mergeDescendants = true) { contentDescription = "Gruppeneinstellungen" }
-                        } else {
-                            Modifier
-                        },
+                        // The name leads to the info page of the chat (docs/media.md „Einstieg“).
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClickLabel = infoLabel, onClick = onOpenInfo)
+                            .semantics(mergeDescendants = true) { contentDescription = infoLabel },
                     ) {
                         Avatar(room.name, 36.dp, room.token, room.avatarVersion, sessions)
                         Spacer(Modifier.width(12.dp))
@@ -550,7 +548,7 @@ fun ChatScreen(sessions: SessionManager, state: UiState, room: RoomView, onOpenI
                 }
                 ScrollDatePill(listState, reversed, enabled = !opening, Modifier.align(Alignment.TopCenter))
                 // In a window the button counts what arrived meanwhile (docs/search.md „Neue Nachrichten“).
-                val arrived = chat?.held.orEmpty().count { !it.isOwn && it.kind != MessageKind.SYSTEM }
+                val arrived = chat?.held.orEmpty().count { it.isNewForReader() }
                 // In a window into the history the end is never on the screen: the button is always there.
                 val toEnd = farFromEnd(listState) || window
                 // Above it the way to the oldest unseen mention; not in the search.

@@ -33,7 +33,7 @@ import org.wolkenfunk.app.SessionManager
 import uniffi.talk_ffi.RecordingNotice
 
 /** The hint after „Nur für mich behalten“. */
-const val RECORDING_KEPT = "Die Aufnahme bleibt in deinen Nextcloud-Dateien, im Talk-Ordner unter „Recording“."
+const val RECORDING_KEPT = "Du findest die Aufnahme in der Chat-Info bei den Medien unter „Aufnahmen“."
 
 /**
  * Recordings of the user that nobody else sees yet (docs/calls.md „Nach dem Anruf“): one card

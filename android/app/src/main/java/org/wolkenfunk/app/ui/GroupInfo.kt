@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -84,7 +85,11 @@ private const val DESCRIPTION_MAX = 2000
 private sealed interface InfoPage {
     data object AddMembers : InfoPage
     data object Edit : InfoPage
+    data object Media : InfoPage
 }
+
+/** Groups have settings; every other chat has the „Chat-Info“ (docs/media.md „Einstieg“). */
+internal fun isGroupRoom(room: RoomView) = room.roomType.toInt() in setOf(2, 3)
 
 private sealed interface InfoDialog {
     data object Notifications : InfoDialog
@@ -94,16 +99,78 @@ private sealed interface InfoDialog {
     data class Remove(val member: MemberView) : InfoDialog
 }
 
-/** Group settings (docs/groups.md „Gruppeneinstellungen“), a screen of its own over the chat. */
+/**
+ * Group settings (docs/groups.md „Gruppeneinstellungen“), a screen of its own over the chat.
+ * [onShowInChat] leaves it for a message of the chat (media overview, „Im Chat anzeigen“).
+ */
 @Composable
-fun GroupInfoScreen(sessions: SessionManager, room: RoomView, onBack: () -> Unit) {
+fun GroupInfoScreen(sessions: SessionManager, room: RoomView, onBack: () -> Unit, onShowInChat: (Long) -> Unit = {}) {
     var page by remember(room.token) { mutableStateOf<InfoPage?>(null) }
     BackHandler { if (page != null) page = null else onBack() }
     when (page) {
         null -> GroupInfoMain(sessions, room, onBack, onOpen = { page = it })
         InfoPage.AddMembers -> AddMembersPage(sessions, room) { page = null }
         InfoPage.Edit -> EditGroupPage(sessions, room) { page = null }
+        InfoPage.Media -> MediaOverviewScreen(sessions, room, onBack = { page = null }, onShowInChat = onShowInChat)
     }
+}
+
+/**
+ * „Chat-Info“ (docs/media.md „Einstieg“): the page of a chat that is no group, with its
+ * picture and name, the notifications and what was shared.
+ */
+@Composable
+fun ChatInfoScreen(sessions: SessionManager, room: RoomView, onBack: () -> Unit, onShowInChat: (Long) -> Unit) {
+    var media by remember(room.token) { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf<ViewedImages?>(null) }
+    val scope = rememberCoroutineScope()
+    BackHandler { if (media) media = false else onBack() }
+    if (media) {
+        MediaOverviewScreen(sessions, room, onBack = { media = false }, onShowInChat = onShowInChat)
+        return
+    }
+    val scroll = rememberScrollState()
+    Scaffold(
+        topBar = {
+            ListTopBar(
+                scroll.scrolled(),
+                title = {},
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") } },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(scroll)) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Avatar(room.name, 80.dp, room.token, room.avatarVersion, sessions)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    room.name,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            SectionDivider()
+            SettingRow(Icons.Filled.Notifications, "Benachrichtigungen", notificationLabel(room.notificationLevel.toInt()), onClick = { choosing = true })
+            SectionDivider()
+            MediaSection(sessions, room.token, onAll = { media = true }, onView = { viewer = it })
+            Spacer(Modifier.navigationBarsPadding().height(24.dp))
+        }
+    }
+    if (choosing) {
+        // No „Nur Erwähnungen“ outside of groups.
+        NotificationDialog(room.notificationLevel.toInt(), listOf(1, 3), onDismiss = { choosing = false }) { level ->
+            choosing = false
+            scope.launch { sessions.groupAction { it.setNotificationLevel(room.token, level.toUByte()) } }
+        }
+    }
+    viewer?.let { v -> ImagePager(sessions, v.fileIds, v.index) { viewer = null } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,6 +185,7 @@ private fun GroupInfoMain(sessions: SessionManager, room: RoomView, onBack: () -
     var sheet by remember { mutableStateOf<MemberView?>(null) }
     var dialog by remember { mutableStateOf<InfoDialog?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var viewer by remember { mutableStateOf<ViewedImages?>(null) }
 
     LaunchedEffect(room.token, attempt) {
         failed = false
@@ -154,6 +222,11 @@ private fun GroupInfoMain(sessions: SessionManager, room: RoomView, onBack: () -
                 SettingRow(Icons.Filled.Notifications, "Benachrichtigungen", notificationLabel(room.notificationLevel.toInt()), onClick = {
                     dialog = InfoDialog.Notifications
                 })
+            }
+
+            item(key = "media") {
+                SectionDivider()
+                MediaSection(sessions, room.token, onAll = { onOpen(InfoPage.Media) }, onView = { viewer = it })
             }
 
             item(key = "members-h") {
@@ -221,7 +294,7 @@ private fun GroupInfoMain(sessions: SessionManager, room: RoomView, onBack: () -
 
     when (val d = dialog) {
         null -> Unit
-        InfoDialog.Notifications -> NotificationDialog(room.notificationLevel.toInt(), onDismiss = { dialog = null }) { level ->
+        InfoDialog.Notifications -> NotificationDialog(room.notificationLevel.toInt(), listOf(1, 2, 3), onDismiss = { dialog = null }) { level ->
             dialog = null
             run({ sessions.groupAction { it.setNotificationLevel(room.token, level.toUByte()) } })
         }
@@ -261,6 +334,7 @@ private fun GroupInfoMain(sessions: SessionManager, room: RoomView, onBack: () -
             CircularProgressIndicator()
         }
     }
+    viewer?.let { v -> ImagePager(sessions, v.fileIds, v.index) { viewer = null } }
 }
 
 private fun memberCount(n: Int) = if (n == 1) "1 Mitglied" else "$n Mitglieder"
@@ -440,14 +514,14 @@ fun ConfirmDialog(title: String, text: String?, confirm: String, onDismiss: () -
 }
 
 @Composable
-private fun NotificationDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+private fun NotificationDialog(current: Int, levels: List<Int>, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     val shown = current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Benachrichtigungen") },
         text = {
             Column {
-                listOf(1, 2, 3).forEach { level ->
+                levels.forEach { level ->
                     Row(
                         Modifier
                             .fillMaxWidth()
