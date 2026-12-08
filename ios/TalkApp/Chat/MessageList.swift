@@ -16,6 +16,8 @@ struct MessageMenuTarget: Identifiable {
 /// Actions the list hands back to the chat screen.
 struct MessageListActions {
     var onReply: (MessageView) -> Void
+    /// Without actions and reactions (a deleted message) a long press does nothing.
+    var hasMenu: (UiMessage) -> Bool
     var onLongPress: (MessageMenuTarget) -> Void
     /// A reaction pill was tapped: "Wer hat reagiert".
     var onShowReactions: (MessageView) -> Void = { _ in }
@@ -469,7 +471,7 @@ struct MessageList: UIViewRepresentable {
 
         @objc private func longPress(_ g: UILongPressGestureRecognizer) {
             guard g.state == .began, let view, let (m, _) = message(at: g.location(in: view)),
-                  m.msg.kind != .system, m.msg.call?.ownIds.isEmpty != true else { return }
+                  m.msg.kind != .system, parent?.actions.hasMenu(m) == true else { return }
             Haptics.tap()
             // The keyboard goes first; the row has moved once it is down.
             if view.window?.endEditing(true) == true {

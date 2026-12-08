@@ -101,7 +101,8 @@ struct ChatView: View {
                 scrollToBottom: scrollTick,
                 actions: MessageListActions(
                     onReply: { replyTo = $0 },
-                    onLongPress: { openMenu($0, canReact: room?.canReact == true) },
+                    hasMenu: { showsBar($0) || !messageActions($0, room: store.room(token)).isEmpty },
+                    onLongPress: openMenu,
                     onShowReactions: { reactionsFor = ReactionsTarget(token: token, messageId: $0.id) },
                     onRetry: { store.retry($0) },
                     onOpenImage: { id, img in viewer = ViewerItem(fileId: id, initial: img) },
@@ -539,17 +540,23 @@ struct ChatView: View {
         store.jump(token, to: hits[i].messageId)
     }
 
+    /// The reaction bar shows in the menu.
+    private func showsBar(_ m: UiMessage) -> Bool {
+        store.room(token)?.canReact == true && Reactions.reactable(m)
+    }
+
     /// Long press: reaction bar (when allowed) above the message, the actions below.
-    private func openMenu(_ t: MessageMenuTarget, canReact: Bool) {
+    private func openMenu(_ t: MessageMenuTarget) {
         let msg = t.m.msg
         let actions = messageActions(t.m, room: store.room(token))
-        // A recorded call without anything of ours.
-        if msg.call != nil && actions.isEmpty { return }
+        let bar = showsBar(t.m)
+        // Deleted while the keyboard went down.
+        guard bar || !actions.isEmpty else { return }
         menuFor = t
         MessageMenuWindow.shared.show(
             MessageMenuOverlay(
                 target: t,
-                showBar: canReact && Reactions.reactable(t.m),
+                showBar: bar,
                 actions: actions,
                 safe: MessageMenuWindow.shared.safeArea,
                 onReact: { store.setReaction(token, msg.id, $0) },

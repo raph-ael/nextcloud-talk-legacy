@@ -12,6 +12,7 @@ final class EditDeleteTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-notifications.asked.start", "YES"]
         for key in ["TALK_DEV_SERVER", "TALK_DEV_USER", "TALK_DEV_PASS"] {
             if let v = env[key] { app.launchEnvironment[key] = v }
         }
@@ -36,8 +37,11 @@ final class EditDeleteTests: XCTestCase {
     private func open(_ room: String) {
         let row = app.buttons["room:\(room)"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "\(room) not listed")
+        // The first list from the server may still move the rows.
+        sleep(2)
         row.tap()
-        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        if !composer.waitForExistence(timeout: 10) { shot("not-open") }
+        XCTAssertTrue(composer.exists, "\(room) not open")
     }
 
     private func menu(_ text: String) {
@@ -184,6 +188,38 @@ final class EditDeleteTests: XCTestCase {
         XCTAssertFalse(app.buttons["menu:delete"].exists, "delete offered for the other's message in a 1:1")
         shot("menu-other-1to1")
         closeMenu()
+    }
+
+    /// A long press on a deleted message, own or not, does nothing: no menu, the keyboard stays.
+    func testNoMenuForDeleted() {
+        open(group)
+        let text = "Gleich wieder weg \(Int(Date().timeIntervalSince1970) % 100000)"
+        let deleted = app.staticTexts.matching(NSPredicate(format: "label == 'Diese Nachricht wurde gelöscht.'"))
+        let before = deleted.count
+        send(text)
+        for (i, t) in [other, text].enumerated() {
+            menu(t)
+            app.buttons["menu:delete"].tap()
+            sleep(1)
+            app.buttons.matching(NSPredicate(format: "label == 'Löschen'")).firstMatch.tap()
+            let one = expectation(for: NSPredicate(format: "count == \(before + i + 1)"), evaluatedWith: deleted)
+            wait(for: [one], timeout: 15)
+        }
+        sleep(1)
+        let dim = app.descendants(matching: .any)["message-menu-dim"].firstMatch
+        for keyboard in [false, true] {
+            if keyboard { composer.tap() }
+            XCTAssertEqual(app.keyboards.firstMatch.waitForExistence(timeout: 3), keyboard)
+            let shown = deleted.allElementsBoundByIndex.filter(\.isHittable)
+            XCTAssertGreaterThanOrEqual(shown.count, 2, "own and other one not on screen")
+            XCTAssertTrue(shown.contains { $0.frame.minX < 100 } && shown.contains { $0.frame.minX > 100 }, "not both sides")
+            for e in shown {
+                e.press(forDuration: 1.2)
+                XCTAssertFalse(dim.waitForExistence(timeout: 2), "menu for a deleted message")
+            }
+            XCTAssertEqual(app.keyboards.firstMatch.exists, keyboard)
+            shot("deleted-no-menu-\(keyboard ? "keyboard" : "plain")")
+        }
     }
 
     /// Against the real server (`TALK_EDIT_REAL` = the run's number): the script has put these
