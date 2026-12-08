@@ -12,7 +12,7 @@ Wer gerade da ist, was die anderen machen, und die eigene Statusmeldung. Dieser 
 | `dnd` | Mond wie am eigenen Avatar | „Nicht stören“ |
 | `offline` | keins | leer |
 
-- Farben in Hell und Dunkel gleich: grün `#2fa84f`, gelb `#e09b00`, rot `#d93a2b`. Der Mond steht in der Textfarbe auf der Hintergrundfarbe.
+- Farben in Hell und Dunkel gleich: grün `#2fa84f`, gelb `#e09b00`, rot `#d93a2b`. Bei „Nicht stören“ hat der Kreis die Textfarbe und der Mond die Hintergrundfarbe.
 - Größe: 8 bei kleinen Avataren, 10 ab 30, 12 ab 40, 16 ab 64. Der Mond ist 3 größer. Rundherum ein Spalt von 2, am Desktop aus dem Bild ausgeschnitten.
 - Für Screenreader ist das Zeichen ein Bild mit dem `label`.
 - `status == null` heißt unbekannt: Gruppe, KI-Agent, Liste aus dem Zwischenspeicher oder keine Verbindung. Dann gibt es weder Zeichen noch Text. Das entscheidet der Kern.
@@ -37,10 +37,10 @@ Einstellungen, erste Zeile: **„Status“** mit Smiley, rechts gedämpft `text`
 - Eine Zeile: links das Emoji (leer ein Smiley, Label „Emoji wählen“), das Feld „Was machst du gerade?“, rechts ein Kreuz, das beides leert. Höchstens 80 Zeichen; ab der Hälfte steht daneben, wie viele noch gehen.
 - Darunter die Vorschläge (`statusPresets()`). Antippen füllt Emoji, Text und Ende aus und speichert nicht.
 - „Löschen“: „Nie“, „Nach 15 Minuten“, „Nach 30 Minuten“, „Nach 1 Stunde“, „Nach 4 Stunden“, „Heute um Mitternacht“, „Am Ende der Woche“ (Sonntag, Mitternacht). Das Ende rechnet die Plattform in Ortszeit aus. Ohne Auswahl behält eine geänderte Meldung ihr Ende; es steht dann als „Um 14:30“, „Um Mitternacht“ oder „Am 12.12. um 14:30“ da.
-- „Speichern“ ist aus, solange sich nichts geändert hat. Leer gespeichert löscht die Meldung. Danach der Toast „Status gespeichert“ bzw. „Status gelöscht“.
+- „Speichern“ (iOS: oben rechts in der Leiste) ist aus, solange sich nichts geändert hat. Leer gespeichert löscht die Meldung. Danach der Toast „Status gespeichert“ bzw. „Status gelöscht“.
 - `byServer` gesetzt: Die Meldung ist die des Servers („In einem Anruf“). Die Felder bleiben leer.
 
-**Hinweise unter der Meldung:**
+**Hinweise unter der Meldung** (iOS: direkt unter dem Textfeld):
 | Wenn | Text |
 |---|---|
 | `end == dnd` | „Die Meldung wird gelöscht, wenn „Nicht stören“ endet.“ Die Auswahl „Löschen“ fehlt. |
@@ -64,7 +64,7 @@ Die Plattform sagt es mit `setPresence`, für alle angemeldeten Konten. Der Kern
 | `idle` | Desktop: 10 Minuten ohne Eingabe oder Bildschirm gesperrt |
 | `gone` | Handy: die App ist im Hintergrund |
 
-- Ohne `setPresence` meldet der Kern nichts. Ein Push, der die App weckt, macht also niemanden online.
+- Ohne `setPresence` meldet der Kern nichts. Ein Push, der die App weckt, macht also niemanden online. Auf Android auch kein Anruf, dessen Klingel-Bildschirm nach vorn kommt, solange ihn niemand annimmt.
 - **Verzug am Server:** „Online“ verfällt nach 15 Minuten. „Abwesend“ übernimmt er erst, wenn das letzte „Online“ 7 Minuten alt ist (vor Nextcloud 35: 15 Minuten).
 - **Linux:** COSMIC verrät keine Leerlaufzeit. Dort ist man online, solange der Rechner wach und nicht gesperrt ist.
 - „Online“ unterdrückt keinen Push, das tut nur „Nicht stören“.
@@ -74,6 +74,7 @@ Die Plattform sagt es mit `setPresence`, für alle angemeldeten Konten. Der Kern
 - Im Chat-Menü an erster Stelle, wenn nichts ungelesen ist; sonst „Als gelesen markieren“. Auf iOS auch beim Wischen nach rechts, zusammen mit dem Favoriten.
 - `markedUnread`: ein Kreis ohne Zahl (Label „Als ungelesen markiert“). Stumme Chats grau wie sonst. Keine Ungelesen-Linie, keine Zahl am Pfeil, keine Benachrichtigung. Der Chat zählt im Ordner „Ungelesen“ und am App-Symbol.
 - **Offener Chat am Desktop:** Er bleibt ungelesen, bis man ihn neu öffnet, anklickt, etwas schreibt oder etwas Neues kommt.
+- **Offener Chat auf Android,** der woanders markiert wird: genauso. Auf iOS bleibt er ungelesen, bis man ans Ende scrollt oder die App wieder nach vorn kommt.
 - **Am Server** geht die Lesemarke um eine Nachricht zurück. Talk-Web zeigt deshalb eine 1. Ein Gerät, das den Chat schon gelesen kannte, erkennt die zurückgesetzte Marke (`read_high`). Ein neues Gerät erkennt es nur unter einer eigenen Nachricht, sonst zeigt es die 1.
 - Zählt die letzte Nachricht nicht (Transkript, Teil eines Anrufs, Systemmeldung), setzt der Kern die Marke vor die letzte, die zählt.
 - **Häkchen der anderen:** In der offiziellen App verliert die andere Person das „Gelesen“ der letzten Nachricht. Wolkenfunk nimmt ein gezeigtes Häkchen nicht zurück.
