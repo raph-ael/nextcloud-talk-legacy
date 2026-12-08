@@ -81,6 +81,8 @@ Sie ist reine Deko: nicht anklickbar und für Screenreader verborgen.
 
 **Text:** „1 ungelesene Nachricht“ bzw. „N ungelesene Nachrichten“.
 
+**Keine Linie** bei `markedUnread` (`docs/status.md`).
+
 **Festlegen beim Öffnen:**
 - Die Plattform merkt sich beim Öffnen immer (nicht nur bei `unreadMessages > 0`):
   - `unreadFrom = room.lastReadMessage`

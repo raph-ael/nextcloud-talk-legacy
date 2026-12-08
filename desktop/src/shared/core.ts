@@ -71,6 +71,10 @@ export interface RoomView {
   roomType: number
   unreadMessages: number
   unreadMention: boolean
+  /** „Als ungelesen markieren“ and nothing new since: a badge without a number, no unread line. */
+  markedUnread: boolean
+  /** The other person of a one-to-one chat; null while unknown, in groups and for KI agents. */
+  status: StatusView | null
   lastActivity: number
   lastReadMessage: number
   lastCommonReadMessage: number
@@ -252,14 +256,16 @@ export interface MemberView {
   isModerator: boolean
   /** The owner's rights cannot be changed and they cannot be removed. */
   isOwner: boolean
+  status: StatusView | null
 }
 
 /** A user from the search ("Neue Nachricht", "Mitglieder hinzufügen"). */
 export interface UserView {
   id: string
   name: string
-  /** May be empty. */
+  /** May be empty. The status message is in `status`. */
   subline: string
+  status: StatusView | null
 }
 
 /** One part of the chat list: of a folder, or a section of the compact view (docs/folders.md). */
@@ -455,6 +461,45 @@ export type CoreEvent =
   | { type: 'noticesCleared'; tokens: string[] }
   /** „Nicht stören“ changed, here or elsewhere. */
   | { type: 'dndChanged'; dnd: DndView }
+  /** The own status changed, here or elsewhere. */
+  | { type: 'statusChanged'; status: OwnStatusView }
+
+/** Status of another person (docs/status.md). */
+export interface StatusView {
+  /** The sign at the avatar; `offline` has none. */
+  kind: 'online' | 'away' | 'busy' | 'dnd' | 'offline'
+  /** „Online“, „Abwesend“ …; empty for `offline`. */
+  label: string
+  /** The status message with its emoji, may be empty. */
+  text: string
+  /** `label` and `text` in one line, for the head of a chat. */
+  line: string
+}
+
+/** The own status, for the page „Status“. */
+export interface OwnStatusView {
+  supported: boolean
+  kind: StatusView['kind'] | 'invisible'
+  icon: string
+  message: string
+  /** Icon and message in one line. */
+  text: string
+  /** When the message goes away (unix seconds). */
+  clearAt: number | null
+  /** `away` or `busy` set by hand somewhere: offer „Zurücksetzen“ (`setInvisible(false)`). */
+  stuck: boolean
+  /** The server set the status: icon and message are its own. */
+  byServer: 'hours' | 'absence' | 'call' | 'meeting' | null
+  /** How long a new message may stay: the user chooses, until „Nicht stören“ ends, no end. */
+  end: 'free' | 'dnd' | 'none'
+}
+
+export interface StatusPreset {
+  icon: string
+  message: string
+  /** `never`, `m15`, `m30`, `h1`, `h4`, `day` or `week`. */
+  end: string
+}
 
 /** „Nicht stören“ of the account (docs/do-not-disturb.md). */
 export interface DndView {
@@ -986,6 +1031,12 @@ export interface TalkApi {
   setRoomFolders(token: string, ids: string[]): Promise<string | null>
   /** „Als gelesen markieren“. */
   markRoomRead(token: string): Promise<string | null>
+  markRoomUnread(token: string): Promise<string | null>
+  ownStatus(): Promise<OwnStatusView | null>
+  statusPresets(): Promise<StatusPreset[]>
+  /** Both empty removes the message; `clearAt` counts only where `OwnStatusView.end` is `free`. */
+  setStatus(icon: string, message: string, clearAt: number | null): Promise<string | null>
+  setInvisible(on: boolean): Promise<string | null>
 
   // --- settings (docs/settings.md): this device only --------------------------------
   appearance(): Promise<Appearance>

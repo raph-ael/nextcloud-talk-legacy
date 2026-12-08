@@ -11,7 +11,7 @@ export type MenuItem =
       label: string
       onSelect: () => void
       danger?: boolean
-      /** In front of the label (the account menu: avatar, plus, gear). */
+      /** In front of the label; the account menu has avatars here. */
       icon?: ReactNode
       /** A second, muted line under the label. */
       detail?: string
@@ -24,7 +24,7 @@ export type MenuItem =
     }
   | { kind: 'check'; label: string; checked: boolean; onSelect: () => void; keepOpen?: boolean }
   | { kind: 'radio'; label: string; checked: boolean; onSelect: () => void }
-  | { kind: 'submenu'; label: string; title?: string; items: MenuItem[] }
+  | { kind: 'submenu'; label: string; title?: string; icon?: ReactNode; items: MenuItem[] }
   | { kind: 'separator' }
 
 /**
@@ -225,6 +225,7 @@ function MenuList({
         const isSub = item.kind === 'submenu'
         const checkable = item.kind === 'check' || item.kind === 'radio'
         const action = !item.kind || item.kind === 'action' ? item : null
+        const icon = item.kind === 'submenu' ? item.icon : action?.icon
         return (
           <button
             key={`${index}:${item.label}`}
@@ -245,7 +246,7 @@ function MenuList({
             onMouseEnter={() => onHover?.(index, isSub)}
             onClick={() => (isSub ? onOpen?.(index) : onSelect(item))}
           >
-            {(checkable || marks) && (
+            {(checkable || (marks && !icon)) && (
               <span className="menu-mark" aria-hidden>
                 {checkable &&
                   item.checked &&
@@ -258,9 +259,9 @@ function MenuList({
                   ))}
               </span>
             )}
-            {action?.icon && (
+            {icon && (
               <span className="menu-icon" aria-hidden>
-                {action.icon}
+                {icon}
               </span>
             )}
             {action?.detail ? (

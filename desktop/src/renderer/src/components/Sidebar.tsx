@@ -20,6 +20,8 @@ import {
   shownRooms,
   toggleSection,
   useStore,
+  markRead,
+  markUnread,
 } from '../store'
 import { listTime } from '../format'
 import { toast } from '../call/store'
@@ -28,6 +30,7 @@ import { useAppearance } from '../appearance'
 import { useRecordingNotices } from '../call/recordings'
 import { NewMessage } from './NewMessage'
 import { OwnAvatar } from './AccountMenu'
+import { MenuIcons } from './MenuIcons'
 import { MessageMenu, type MenuItem } from './MessageMenu'
 import { GearIcon } from './Settings'
 import { NameDialog } from './Folders'
@@ -558,6 +561,7 @@ function FolderMenu({
   if (unread)
     items.push({
       label: 'Alle als gelesen markieren',
+      icon: MenuIcons.read,
       onSelect: () =>
         void (section ? window.talk.markSectionRead(section) : window.talk.markFolderRead(folder.id))
           .catch(() => 'Keine Verbindung')
@@ -565,8 +569,8 @@ function FolderMenu({
     })
   items.push(
     folder.kind === 'custom'
-      ? { label: 'Ordner bearbeiten', onSelect: () => editFolder(folder.id) }
-      : { label: 'Ordner-Einstellungen', onSelect: () => editFolder(null) },
+      ? { label: 'Ordner bearbeiten', icon: MenuIcons.edit, onSelect: () => editFolder(folder.id) }
+      : { label: 'Ordner-Einstellungen', icon: MenuIcons.folder, onSelect: () => editFolder(null) },
   )
   return open ? <MessageMenu x={x} y={y} items={items} label={`Ordner-Menü ${folder.name}`} onClose={() => setOpen(false)} /> : null
 }
@@ -700,7 +704,7 @@ const RoomItem = memo(function RoomItem({
         }
       }}
     >
-      <Avatar name={room.name} token={room.token} version={room.avatarVersion} size={compact ? 22 : undefined} />
+      <Avatar name={room.name} token={room.token} version={room.avatarVersion} size={compact ? 22 : undefined} status={room.status} />
       <div className="room-body">
         <div className="room-top">
           <span className="room-title">
@@ -725,7 +729,9 @@ const RoomItem = memo(function RoomItem({
                 </span>
               )}
               {unread && (
-                <span className={`badge${quiet ? ' quiet' : ''}`}>{room.unreadMessages > 99 ? '99+' : room.unreadMessages}</span>
+                <span className={`badge${quiet ? ' quiet' : ''}`} role={room.markedUnread ? 'img' : undefined} aria-label={room.markedUnread ? 'Als ungelesen markiert' : undefined}>
+                  {room.markedUnread ? '' : room.unreadMessages > 99 ? '99+' : room.unreadMessages}
+                </span>
               )}
             </span>
           )}
@@ -809,49 +815,23 @@ function ChatMenu({
 
   const report = (p: Promise<string | null>) => void p.catch(() => 'Keine Verbindung').then((e) => e && toast(e))
   const oneToOne = room.roomType === 1 || room.roomType === 5 || room.roomType === 6
+  const muted = room.notificationLevel === 3
   const items: MenuItem[] = []
-  if (room.unreadMessages > 0)
-    items.push({ label: 'Als gelesen markieren', onSelect: () => report(window.talk.markRoomRead(token)) })
+  // The order of Signal: read, pinned (here favourite), notifications, folders.
+  items.push(
+    room.unreadMessages > 0
+      ? { label: 'Als gelesen markieren', icon: MenuIcons.read, onSelect: () => report(markRead(token)) }
+      : { label: 'Als ungelesen markieren', icon: MenuIcons.unread, onSelect: () => report(markUnread(token)) },
+  )
   items.push({
+    icon: room.isFavorite ? MenuIcons.starOff : MenuIcons.star,
     label: room.isFavorite ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen',
     onSelect: () => report(window.talk.setFavorite(token, !room.isFavorite)),
   })
-  /** The own folders the chat is in right now: the menu stays open while the list follows. */
-  const current = () => {
-    const now = getState().rooms.find((r) => r.token === token)?.tagIds ?? room.tagIds
-    return now.filter((id) => own.some((f) => f.id === id))
-  }
-  if (foldersSupported)
-    items.push({
-      kind: 'submenu',
-      label: 'Zu Ordner hinzufügen',
-      title: 'Ordner wählen',
-      items: [
-        ...own.map(
-          (f): MenuItem => ({
-            kind: 'check',
-            label: f.name,
-            checked: room.tagIds.includes(f.id),
-            keepOpen: true,
-            onSelect: () => {
-              const ids = current()
-              report(window.talk.setRoomFolders(token, ids.includes(f.id) ? ids.filter((id) => id !== f.id) : [...ids, f.id]))
-            },
-          }),
-        ),
-        ...(own.length > 0 ? [{ kind: 'separator' } as MenuItem] : []),
-        { label: 'Ordner erstellen …', onSelect: () => setNaming(true) },
-      ],
-    })
-  // Only while an own folder is chosen, or the row stands in its section, and the chat is in it.
-  if (!searching && own.some((f) => f.id === chosen) && room.tagIds.includes(chosen))
-    items.push({
-      label: 'Aus Ordner entfernen',
-      onSelect: () => report(window.talk.setRoomFolders(token, current().filter((id) => id !== chosen))),
-    })
   items.push({
     kind: 'submenu',
     label: 'Benachrichtigungen',
+    icon: muted ? MenuIcons.bellOff : MenuIcons.bell,
     items: [
       ...LEVELS.filter((l) => !(oneToOne && l.level === 2)).map(
         (l): MenuItem => ({
@@ -877,8 +857,44 @@ function ChatMenu({
         : []),
     ],
   })
+  /** The own folders the chat is in right now: the menu stays open while the list follows. */
+  const current = () => {
+    const now = getState().rooms.find((r) => r.token === token)?.tagIds ?? room.tagIds
+    return now.filter((id) => own.some((f) => f.id === id))
+  }
+  if (foldersSupported)
+    items.push({
+      kind: 'submenu',
+      label: 'Zu Ordner hinzufügen',
+      icon: MenuIcons.folderAdd,
+      title: 'Ordner wählen',
+      items: [
+        ...own.map(
+          (f): MenuItem => ({
+            kind: 'check',
+            label: f.name,
+            checked: room.tagIds.includes(f.id),
+            keepOpen: true,
+            onSelect: () => {
+              const ids = current()
+              report(window.talk.setRoomFolders(token, ids.includes(f.id) ? ids.filter((id) => id !== f.id) : [...ids, f.id]))
+            },
+          }),
+        ),
+        ...(own.length > 0 ? [{ kind: 'separator' } as MenuItem] : []),
+        { label: 'Ordner erstellen …', icon: MenuIcons.plus, onSelect: () => setNaming(true) },
+      ],
+    })
+  // Only while an own folder is chosen, or the row stands in its section, and the chat is in it.
+  if (!searching && own.some((f) => f.id === chosen) && room.tagIds.includes(chosen))
+    items.push({
+      label: 'Aus Ordner entfernen',
+      icon: MenuIcons.folderRemove,
+      onSelect: () => report(window.talk.setRoomFolders(token, current().filter((id) => id !== chosen))),
+    })
   items.push({
     label: isGroupRoom(room) ? 'Gruppeneinstellungen' : 'Chat-Info',
+    icon: isGroupRoom(room) ? MenuIcons.group : MenuIcons.info,
     onSelect: () => {
       void openRoom(token)
       openGroupInfo(token)

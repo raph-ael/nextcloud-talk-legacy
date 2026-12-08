@@ -2,7 +2,7 @@
 // (docs/groups.md): user search, person rows, round check marks, chips, the pane header.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import type { UserView } from '@shared/core'
+import type { StatusView, UserView } from '@shared/core'
 import { Avatar } from './Avatar'
 
 /** `searchUsers` with 250 ms delay; `users` is null while loading. */
@@ -83,6 +83,7 @@ export function PersonRow({
   token,
   avatarVersion,
   subline,
+  status,
   trailing,
   onClick,
   label,
@@ -93,6 +94,7 @@ export function PersonRow({
   token?: string
   avatarVersion?: string
   subline?: string
+  status?: StatusView | null
   trailing?: ReactNode
   onClick?: () => void
   label?: string
@@ -100,7 +102,7 @@ export function PersonRow({
 }) {
   const body = (
     <>
-      <Avatar name={name} userId={userId} token={token} version={avatarVersion} size={40} />
+      <Avatar name={name} userId={userId} token={token} version={avatarVersion} size={40} status={status} />
       <span className="person-text">
         <span className="person-name">{name}</span>
         {subline && <span className="person-sub">{subline}</span>}

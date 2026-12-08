@@ -51,7 +51,7 @@ function memberSubline(m: MemberView): string | undefined {
     case 'emails':
       return 'E-Mail'
     default:
-      return undefined
+      return (!m.isSelf && m.status?.text) || undefined
   }
 }
 
@@ -227,6 +227,7 @@ export function GroupInfo({ room }: { room: RoomView }) {
                   name={m.isSelf ? 'Du' : m.name}
                   userId={m.actorType === 'users' ? m.actorId : undefined}
                   subline={memberSubline(m)}
+                  status={m.isSelf ? null : m.status}
                   label={m.isModerator ? `${m.isSelf ? 'Du' : m.name}, Moderator` : m.isSelf ? 'Du' : m.name}
                   onClick={m.isSelf ? undefined : () => setDialog({ kind: 'member', member: m })}
                   trailing={m.isModerator ? <span className="role-badge">Moderator</span> : undefined}
@@ -312,6 +313,7 @@ export function GroupInfo({ room }: { room: RoomView }) {
                     name={m.name}
                     userId={m.actorType === 'users' ? m.actorId : undefined}
                     subline={memberSubline(m)}
+                  status={m.isSelf ? null : m.status}
                     disabled={busy}
                     onClick={() => void promoteAndLeave(m)}
                   />
@@ -398,8 +400,9 @@ export function ChatInfo({ room }: { room: RoomView }) {
       <div className="settings-scroll">
         <div className="settings">
           <div className="group-head">
-            <Avatar key={room.avatarVersion} name={room.name} token={room.token} version={room.avatarVersion} size={80} />
+            <Avatar key={room.avatarVersion} name={room.name} token={room.token} version={room.avatarVersion} size={80} status={room.status} />
             <h1 className="group-name">{room.name}</h1>
+            {room.status?.line && <span className="muted status-line">{room.status.line}</span>}
           </div>
           <Section>
             <SettingsRow icon={<BellIcon />} label="Benachrichtigungen" value={levelLabel(room.notificationLevel)} onClick={() => setChoosing(true)} />

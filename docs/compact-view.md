@@ -17,6 +17,7 @@ Eine zweite Ansicht für Linux, Windows und macOS. Sie zeigt eine einzeilige Cha
 | Zeile | 34 hoch, Avatar 22, Abstand 8, Ecken 6. Nur der Name, einzeilig mit „…“. Keine Vorschau, keine Uhrzeit. |
 | Ungelesen | Name halbfett in `text`. Gelesene Chats in normaler Schrift und `muted`. |
 | Rechts | in dieser Reihenfolge: Anrufpunkt, „@“-Schild, Zähler, alle wie bisher. Die durchgestrichene Glocke steht wie bisher hinter dem Namen. |
+| Status | Das Zeichen am Avatar, 8 groß (`docs/status.md`). |
 | Aktiv, Überfahren | wie bisher (`--fill-pressed`, `--fill`) |
 | Abschnitte | Keine Leiste der Ordner. Die Ordner stehen als einklappbare Abschnitte in der Liste: „Favoriten“, „KI-Agenten“, die eigenen Ordner, „Gruppen“, „Direktchats“. Eingeklappt bleiben ungelesene Chats, Chats mit Anruf und der offene Chat sichtbar. Regeln und Aufrufe: docs/folders.md „Kompakte Ansicht am Desktop“. |
 | Unverändert | Chat-Menü und Tastatur. Treffer in Nachrichten (`HitRow`) behalten die zweite Zeile mit dem Auszug. |

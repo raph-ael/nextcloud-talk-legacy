@@ -32,6 +32,7 @@ import { VoiceMessage } from './Voice'
 import { isAudioAttachment } from '../voice'
 import { ImageViewer } from './ImageViewer'
 import { ConfirmDialog } from './Modal'
+import { MenuIcons } from './MenuIcons'
 import { MessageMenu, type MenuItem } from './MessageMenu'
 import { ConnectingSpinner } from './Sidebar'
 import { react, reactable, ReactionBar, ReactionPills, ReactionPopover, WhoReacted } from './Reactions'
@@ -134,7 +135,7 @@ function ChatTitle({ room }: { room: RoomView }) {
   const connection = useStore(shownConnection)
   return (
     <>
-      <Avatar key={room.avatarVersion} name={room.name} token={room.token} version={room.avatarVersion} size={32} />
+      <Avatar key={room.avatarVersion} name={room.name} token={room.token} version={room.avatarVersion} size={32} status={room.status} />
       <div className="chat-title">
         <div className="chat-name">
           <h2>{room.name}</h2>
@@ -143,7 +144,7 @@ function ChatTitle({ room }: { room: RoomView }) {
         {connection === 'offline' ? (
           <span className="muted ellipsis">Keine Verbindung</span>
         ) : (
-          room.description && <span className="muted ellipsis">{plain(room.description)}</span>
+          (room.status?.line || room.description) && <span className="muted ellipsis">{room.status?.line || plain(room.description)}</span>
         )}
       </div>
     </>
@@ -621,34 +622,35 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
   function menuItems(m: UiMessage, { link, selection }: MenuContext): MenuItem[] {
     const items: MenuItem[] = []
     if (m.status) {
-      items.push({ label: 'Erneut senden', onSelect: () => retry(m) })
-      items.push({ label: 'Löschen', onSelect: () => discard(m), danger: true })
+      items.push({ label: 'Erneut senden', icon: MenuIcons.send, onSelect: () => retry(m) })
+      items.push({ label: 'Löschen', icon: MenuIcons.trash, onSelect: () => discard(m), danger: true })
       return items
     }
     if (m.kind === 'deleted') return items
-    if (!room.readOnly && !m.call) items.push({ label: 'Antworten', onSelect: () => reply(m) })
-    if (canEdit(room, m)) items.push({ label: 'Bearbeiten', onSelect: () => void startEdit(m) })
-    if (link) items.push({ label: 'Link kopieren', onSelect: () => void navigator.clipboard.writeText(link) })
-    if (selection) items.push({ label: 'Auswahl kopieren', onSelect: () => void navigator.clipboard.writeText(selection) })
+    if (!room.readOnly && !m.call) items.push({ label: 'Antworten', icon: MenuIcons.reply, onSelect: () => reply(m) })
+    if (canEdit(room, m)) items.push({ label: 'Bearbeiten', icon: MenuIcons.edit, onSelect: () => void startEdit(m) })
+    if (link) items.push({ label: 'Link kopieren', icon: MenuIcons.link, onSelect: () => void navigator.clipboard.writeText(link) })
+    if (selection) items.push({ label: 'Auswahl kopieren', icon: MenuIcons.copy, onSelect: () => void navigator.clipboard.writeText(selection) })
     const place = m.location
     if (place) {
       // Name and, in the second line, the link (docs/attachments.md).
       items.push({
         label: 'Kopieren',
+        icon: MenuIcons.copy,
         onSelect: () => void navigator.clipboard.writeText(`${locationName(place)}\n${locationLink(place)}`),
       })
-      items.push({ label: 'Im Browser öffnen', onSelect: () => window.open(locationLink(place), '_blank') })
+      items.push({ label: 'Im Browser öffnen', icon: MenuIcons.browser, onSelect: () => window.open(locationLink(place), '_blank') })
     } else if (m.text && !selection && !m.call) {
-      items.push({ label: 'Text kopieren', onSelect: () => void navigator.clipboard.writeText(m.text) })
+      items.push({ label: 'Text kopieren', icon: MenuIcons.copy, onSelect: () => void navigator.clipboard.writeText(m.text) })
     }
     const said = m.transcript?.text
-    if (said && !selection) items.push({ label: 'Transkript kopieren', onSelect: () => void navigator.clipboard.writeText(said) })
-    if (m.transcribable && !transcribing.includes(m.id)) items.push({ label: 'Transkribieren', onSelect: () => void transcribe(m) })
+    if (said && !selection) items.push({ label: 'Transkript kopieren', icon: MenuIcons.text, onSelect: () => void navigator.clipboard.writeText(said) })
+    if (m.transcribable && !transcribing.includes(m.id)) items.push({ label: 'Transkribieren', icon: MenuIcons.text, onSelect: () => void transcribe(m) })
     if (m.attachment?.link) {
-      if (isImageAttachment(m.attachment)) items.push({ label: 'Bild öffnen', onSelect: () => setViewer(m) })
-      items.push({ label: 'Im Browser öffnen', onSelect: () => window.open(m.attachment!.link, '_blank') })
+      if (isImageAttachment(m.attachment)) items.push({ label: 'Bild öffnen', icon: MenuIcons.image, onSelect: () => setViewer(m) })
+      items.push({ label: 'Im Browser öffnen', icon: MenuIcons.browser, onSelect: () => window.open(m.attachment!.link, '_blank') })
     }
-    if (canDelete(room, m)) items.push({ label: 'Löschen', onSelect: () => setDeleting(m), danger: true })
+    if (canDelete(room, m)) items.push({ label: 'Löschen', icon: MenuIcons.trash, onSelect: () => setDeleting(m), danger: true })
     return items
   }
 
@@ -737,7 +739,7 @@ export const Chat = forwardRef<HTMLTextAreaElement, { room: RoomView }>(function
         <MentionButton count={unseen?.length ?? 0} onJump={() => void showMention(room.token)} />
         <JumpButton
           shown={showJump || inWindow}
-          unread={inWindow ? Math.max(room.unreadMessages, heldCount) : room.unreadMessages}
+          unread={room.markedUnread ? 0 : inWindow ? Math.max(room.unreadMessages, heldCount) : room.unreadMessages}
           onJump={() => (inWindow ? void showEnd(room.token) : scrollToBottom())}
         />
       </div>

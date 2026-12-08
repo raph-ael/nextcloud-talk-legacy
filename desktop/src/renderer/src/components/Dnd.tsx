@@ -38,6 +38,7 @@ function morning(): { label: string; at: Date } {
 export function DndPage() {
   const dnd = useStore((s) => s.dnd)
   const account = useStore((s) => s.account?.id)
+  const invisible = useStore((s) => s.ownStatus.kind === 'invisible')
   const [busy, setBusy] = useState(false)
 
   async function run(action: () => Promise<string | null>) {
@@ -81,6 +82,7 @@ export function DndPage() {
         <p className="settings-note">
           Keine Benachrichtigungen und keine Anrufe, auf allen Geräten. Andere sehen den Status „Nicht stören“.
           {dnd.importantSupported && ' Ausnahmen: Rechtsklick auf den Chat in der Liste, „Benachrichtigungen“.'}
+          {invisible && ' „Als offline anzeigen“ endet damit.'}
         </p>
       </section>
       <Schedule key={account} />

@@ -73,9 +73,7 @@ Im Chat-Menü unter „Benachrichtigungen“, unter den Stufen und einem Trenner
 - **Ob der Schalter an ist, verrät keine API,** nur der Startwert `initial-state-dav-user_status_automation` in der Seite `/settings/user/availability`. Deshalb liest der Kern diese Seite, und nur beim Öffnen von „Nicht stören“.
 - Ausschalten lässt die Zeiten stehen und beendet ein laufendes „Nicht stören“ aus der Arbeitszeit sofort.
 
-## Nicht dabei
-
-„Online“, „Abwesend“ und „Unsichtbar“: „Online“ verfällt am Server nach 15 Minuten, wenn kein Client es erneuert, und Wolkenfunk tut das nicht.
+„Online“, „Abwesend“, „Als offline anzeigen“ und die Statusmeldung: `docs/status.md`.
 
 ## Prüfen
 

@@ -21,6 +21,7 @@ import { basename, extname, join, relative, resolve, sep } from 'node:path'
 import { callChanged, ensureCamera, ensureMicrophone, installSystem, recordingsChanged, unreadChanged } from './system'
 import { autostartAvailable, autostartOn, setAutostart, startedAtLogin } from './autostart'
 import { installContextMenu } from './context-menu'
+import { presence, watchPresence } from './presence'
 import { readSound, systemSoundFile } from './system-sound'
 import { installScreenShare } from './screen'
 import { checkForUpdatesNow, installAutoUpdate, updatesActive } from './update'
@@ -140,6 +141,12 @@ interface NativeSession {
   setFavorite(token: string, on: boolean): Promise<string | null>
   setRoomFolders(token: string, ids: string[]): Promise<string | null>
   markRoomRead(token: string): Promise<string | null>
+  markRoomUnread(token: string): Promise<string | null>
+  setPresence(presence: string): void
+  ownStatus(): unknown
+  statusPresets(): Promise<unknown>
+  setStatus(icon: string, message: string, clearAt: number | null): Promise<string | null>
+  setInvisible(on: boolean): Promise<string | null>
   leaveNeedsModerator(token: string): Promise<boolean>
   leaveGroup(token: string): Promise<string | null>
   deleteGroup(token: string): Promise<string | null>
@@ -541,6 +548,7 @@ function createRuntime(stored: StoredAccount, password: string): Runtime {
   rt.session = new core.TalkSession(stored.server, stored.loginName, password, (e) => onCoreEvent(rt, e), dir)
   rt.session.setMediaEngine((cmd) => onMediaCommand(rt, cmd))
   runtimes.set(rt.id, rt)
+  rt.session.setPresence(presence(callActive() && call?.state !== 'incoming'))
   return rt
 }
 
@@ -1753,6 +1761,14 @@ function registerIpc(): void {
   handle('talk:setFavorite', (r, token: string, on: boolean) => (r ? r.session.setFavorite(token, on) : NOT_SIGNED_IN))
   handle('talk:setRoomFolders', (r, token: string, ids: string[]) => (r ? r.session.setRoomFolders(token, ids) : NOT_SIGNED_IN))
   handle('talk:markRoomRead', (r, token: string) => (r ? r.session.markRoomRead(token) : NOT_SIGNED_IN))
+  handle('talk:markRoomUnread', (r, token: string) => (r ? r.session.markRoomUnread(token) : NOT_SIGNED_IN))
+  // docs/status.md
+  handle('talk:ownStatus', (r) => r?.session.ownStatus() ?? null)
+  handle('talk:statusPresets', (r) => need(r).session.statusPresets())
+  handle('talk:setStatus', (r, icon: string, message: string, clearAt: number | null) =>
+    r ? r.session.setStatus(icon, message, clearAt) : NOT_SIGNED_IN,
+  )
+  handle('talk:setInvisible', (r, on: boolean) => (r ? r.session.setInvisible(on === true) : NOT_SIGNED_IN))
 
   // Settings (docs/settings.md): device settings in settings.json.
   ipcMain.handle('talk:appearance', () => appearance())
@@ -2092,6 +2108,7 @@ if (!app.requestSingleInstanceLock()) {
         callback(own && (permission === 'clipboard-sanitized-write' || permission === 'fullscreen'))
       }
     })
+    watchPresence(() => runtimes.forEach((r) => r.session.setPresence(presence(callActive() && call?.state !== 'incoming'))))
     installSystem({
       acceptCall,
       declineCall: (token) => callOwner?.session.declineCall(token),

@@ -155,7 +155,7 @@ function Contacts({ onBack, onNewGroup }: { onBack: () => void; onNewGroup: () =
               key={u.id}
               name={u.name}
               userId={u.id}
-              subline={u.subline}
+              subline={u.status?.text || u.subline} status={u.status}
               onClick={() => void open(u)}
               disabled={opening !== null}
               trailing={opening === u.id ? <span className="spinner tiny" aria-label="Wird geöffnet" /> : undefined}
@@ -219,7 +219,7 @@ function NameGroup({
           {members.length === 1 ? '1 Mitglied' : `${members.length} Mitglieder`}
         </h3>
         {members.map((u) => (
-          <PersonRow key={u.id} name={u.name} userId={u.id} subline={u.subline} />
+          <PersonRow key={u.id} name={u.name} userId={u.id} subline={u.status?.text || u.subline} status={u.status} />
         ))}
       </div>
       <footer className="pane-footer">

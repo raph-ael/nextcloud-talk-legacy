@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AppInfo, MessageSound, SortOrder, UpdateCheck } from '@shared/core'
 import { DndPage, dndLabel, MoonIcon } from './Dnd'
+import { StatusPage, statusLabel } from './Status'
 import { closeSettings, MAX_ACCOUNTS, setSettingsPage, setSortOrder, startAddAccount, useStore, type SettingsPage } from '../store'
 import { toast, useCall } from '../call/store'
 import { chooseCamera, chooseMicrophone, chooseSpeaker } from '../call/devices'
@@ -21,6 +22,7 @@ const IS_MAC = navigator.platform.startsWith('Mac')
 const IS_LINUX = navigator.platform.startsWith('Linux')
 
 const TITLES: Record<Exclude<SettingsPage, 'folders'>, string> = {
+  status: 'Status',
   general: 'Allgemein',
   appearance: 'Darstellung',
   media: 'Audio und Video',
@@ -39,6 +41,7 @@ export function Settings() {
   const page = useStore((s) => s.settings) ?? 'appearance'
   const account = useStore((s) => s.account)
   const dnd = useStore((s) => s.dnd)
+  const status = useStore((s) => s.ownStatus)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -64,6 +67,7 @@ export function Settings() {
   }, [page])
 
   const rows: { page: SettingsPage; label: string; icon: ReactNode; value?: string }[] = [
+    ...(status.supported ? [{ page: 'status' as const, label: 'Status', icon: <SmileIcon />, value: statusLabel(status) }] : []),
     ...(dnd.supported ? [{ page: 'dnd' as const, label: 'Nicht stören', icon: <MoonIcon />, value: dndLabel(dnd) }] : []),
     { page: 'general', label: 'Allgemein', icon: <GearIcon /> },
     { page: 'appearance', label: 'Darstellung', icon: <BrushIcon /> },
@@ -124,6 +128,7 @@ export function Settings() {
           </header>
           <div className="settings-scroll">
             <div className="settings">
+              {page === 'status' && <StatusPage key={account?.id} />}
               {page === 'general' && <GeneralPage />}
               {page === 'appearance' && <AppearancePage />}
               {page === 'media' && <MediaPage />}
@@ -137,6 +142,13 @@ export function Settings() {
     </div>
   )
 }
+
+const SmileIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M8.5 14c.8 1.3 2 2 3.5 2s2.7-.7 3.5-2M9.2 9.5v.6M14.8 9.5v.6" />
+  </svg>
+)
 
 /** „Konten“ (docs/accounts.md): the other accounts (a click switches, the settings stay), „Konto hinzufügen“. */
 function OtherAccounts() {

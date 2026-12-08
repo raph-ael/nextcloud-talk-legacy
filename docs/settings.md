@@ -25,6 +25,7 @@ Darin liegt „Darstellung“ mit Design und Akzentfarbe. Dazu kommt ein Menü a
 2. **Zeilen** (Symbol links in `muted`, Titel, Pfeil rechts):
    | Zeile | Plattform | Symbol |
    |---|---|---|
+   | Status (`docs/status.md`) | alle, wenn der Server einen Status kennt | Smiley, rechts die Meldung |
    | Nicht stören (`docs/do-not-disturb.md`) | alle, wenn der Server einen Status kennt | Mond, rechts der Stand |
    | Allgemein | nur Desktop | Zahnrad |
    | Darstellung | alle | Pinsel bzw. Palette |
@@ -304,12 +305,12 @@ Es öffnet sich am Desktop per Rechtsklick auf einen Chat in der Liste, mit der 
 
 | Eintrag | Wann | Aufruf |
 |---|---|---|
-| „Als gelesen markieren“ | nur bei `unreadMessages > 0` | `markRoomRead(token)` |
+| „Als gelesen markieren“, sonst „Als ungelesen markieren“ | nach `unreadMessages > 0` | `markRoomRead(token)`, `markRoomUnread(token)` (`docs/status.md`) |
 | „Zu Favoriten hinzufügen“ bzw. „Aus Favoriten entfernen“ | immer | `setFavorite(token, on)` |
+| „Benachrichtigungen ›“ | immer | `setNotificationLevel(token, 1/2/3)` |
 | „Zu Ordner hinzufügen ›“ | nur bei `foldersSupported` | siehe unten |
 | „Aus Ordner entfernen“ | nur solange ein eigener Ordner gewählt ist und der Chat darin steht | `setRoomFolders(token, tagIds ohne diesen Ordner)` |
-| „Benachrichtigungen ›“ | immer | `setNotificationLevel(token, 1/2/3)` |
-| „Gruppeneinstellungen“ | nur Raumtyp 2 und 3 | öffnet die Gruppeneinstellungen dieses Chats |
+| „Gruppeneinstellungen“ bzw. „Chat-Info“ | Raumtyp 2 und 3 bzw. alle anderen | öffnet die Info-Seite dieses Chats |
 
 **„Zu Ordner hinzufügen ›“** (Titel des Blatts bzw. Untermenüs: „Ordner wählen“):
 - Darin stehen alle Ordner mit `kind == "custom"` aus `folders()` in ihrer Reihenfolge, mit Häkchen, wenn ihre id in `tagIds` des Chats steht.
@@ -337,6 +338,10 @@ Es öffnet sich am Desktop per Rechtsklick auf einen Chat in der Liste, mit der 
   - „Zu Ordner hinzufügen“ ist ein verschachteltes `Menu` mit Toggles, „Benachrichtigungen“ ein `Picker` als Menü.
   - Anders als am Desktop schließt das Menü nach einem Ordner-Haken. iOS zeichnet ein offenes Menü nicht neu, der Haken wäre sonst erst beim nächsten Öffnen zu sehen.
   - „Ordner erstellen …“ öffnet einen Alert mit Textfeld.
+
+### Menüs am Desktop
+
+Chat-, Ordner-, Nachrichten- und Medien-Menü haben die Maße von Signal: Zeile 30 hoch, Schrift 13/18, Icon 16 vor jedem Eintrag mit 6 Abstand, Innenrand 6, Ecken 14 außen und 7 innen, Breite 200 bis 300. Die Farben sind unsere, die Icons eigene (`MenuIcons.tsx`). Im Kontomenü bleiben die zweizeiligen Einträge höher.
 
 ## Stummgeschaltete Chats in der Liste
 

@@ -223,6 +223,7 @@ website/       wolkenfunk.org
   [Transkripte](docs/transcripts.md) ·
   [Medienübersicht](docs/media.md) ·
   [Benachrichtigungen](docs/notifications.md) ·
+  [Status](docs/status.md) ·
   [Verbindungsanzeige](docs/connection.md) ·
   [Mehrere Konten](docs/accounts.md) ·
   [Chat-Ordner](docs/folders.md) ·

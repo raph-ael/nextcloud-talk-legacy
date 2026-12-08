@@ -572,8 +572,26 @@ body.resizing {
 .context-menu {
   position: fixed;
   right: auto;
-  min-width: 180px;
+  min-width: 200px;
+  max-width: 300px;
+  border-radius: 14px;
   z-index: 40;
+}
+/* The measures of Signal (docs/settings.md „Menüs am Desktop“): rows of 30, icons of 16. */
+.context-menu .menu-item:not(.two-line) {
+  gap: 6px;
+  padding: 6px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.context-menu .menu-item:not(.two-line) .menu-icon {
+  min-width: 16px;
+  height: 18px;
+  color: inherit;
+}
+.context-menu .menu-separator {
+  margin: 4px 2px;
 }
 .search {
   padding: 0 16px 8px;
@@ -903,6 +921,105 @@ body.resizing {
   place-items: center;
   color: #fff;
   font-weight: 600;
+}
+.status-line {
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+/* Online, away, busy, „Nicht stören“ (docs/status.md). */
+.avatar-with-status {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+}
+/* A grid: as inline text the picture would make the box higher and move the cutout. */
+.avatar-cut {
+  display: grid;
+  height: 100%;
+}
+.status-dot {
+  position: absolute;
+  color: #2fa84f;
+}
+.status-dot.away {
+  color: #e09b00;
+}
+.status-dot.busy {
+  color: #d93a2b;
+}
+.status-dot.dnd {
+  color: var(--text);
+}
+.status-moon {
+  fill: var(--bg);
+}
+.status-edit {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.status-edit:focus-within {
+  border-color: var(--accent);
+}
+.status-emoji {
+  font-size: 20px;
+  line-height: 1;
+}
+.status-input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+.status-count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.status-edit .emoji-popover {
+  top: 50px;
+  bottom: auto;
+  left: 0;
+  right: auto;
+}
+.status-presets {
+  margin-top: 8px;
+}
+.status-presets .settings-row {
+  min-height: 40px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.status-preset-icon {
+  width: 24px;
+  font-size: 18px;
+  text-align: center;
+}
+.status-end {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 12px;
+}
+.status-end .input {
+  width: auto;
+}
+.status-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 0;
 }
 /* „Notizen an mich“: white sheet on the accent colour (docs/chat.md). */
 .avatar-notes {

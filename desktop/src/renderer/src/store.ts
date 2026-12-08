@@ -11,6 +11,7 @@ import type {
   ChatPage,
   ConnectionState,
   DndView,
+  OwnStatusView,
   FolderView,
   MentionPick,
   MessageView,
@@ -145,6 +146,7 @@ export interface State {
   sortOrder: SortOrder
   /** „Nicht stören“ of the account shown (docs/do-not-disturb.md). */
   dnd: DndView
+  ownStatus: OwnStatusView
   unreadLine: UnreadLine | null
   /** Counts notification clicks on the chat that is open already: it places itself again. */
   reopened: number
@@ -152,8 +154,19 @@ export interface State {
   settings: SettingsPage | null
 }
 
-export type SettingsPage = 'general' | 'appearance' | 'media' | 'dnd' | 'notifications' | 'folders' | 'about'
+export type SettingsPage = 'status' | 'general' | 'appearance' | 'media' | 'dnd' | 'notifications' | 'folders' | 'about'
 
+const NO_STATUS: OwnStatusView = {
+  supported: false,
+  kind: 'offline',
+  icon: '',
+  message: '',
+  text: '',
+  clearAt: null,
+  stuck: false,
+  byServer: null,
+  end: 'free',
+}
 const NO_DND: DndView = { supported: false, importantSupported: false, on: false, until: null, bySchedule: false }
 
 let state: State = {
@@ -183,6 +196,7 @@ let state: State = {
   jump: null,
   sortOrder: 'activity',
   dnd: NO_DND,
+  ownStatus: NO_STATUS,
   unreadLine: null,
   reopened: 0,
   settings: null,
@@ -209,6 +223,7 @@ const EMPTY = {
   jump: null,
   sortOrder: 'activity',
   dnd: NO_DND,
+  ownStatus: NO_STATUS,
   unreadLine: null,
 } satisfies Partial<State>
 
@@ -373,8 +388,10 @@ export async function showMention(token: string): Promise<void> {
 // --- event handling ---------------------------------------------------------------
 
 async function loadDnd(account: string): Promise<void> {
-  const dnd = await window.talk.dnd().catch(() => null)
-  if (dnd && state.account?.id === account) set({ dnd })
+  const [dnd, ownStatus] = await Promise.all([window.talk.dnd().catch(() => null), window.talk.ownStatus().catch(() => null)])
+  if (state.account?.id !== account) return
+  if (dnd) set({ dnd })
+  if (ownStatus) set({ ownStatus })
 }
 
 export function handleEvent(e: TalkEvent): void {
@@ -406,6 +423,9 @@ export function handleEvent(e: TalkEvent): void {
       break
     case 'roomsChanged':
       roomsChanged(e.rooms)
+      break
+    case 'statusChanged':
+      set({ ownStatus: e.status })
       break
     case 'dndChanged':
       set({ dnd: e.dnd })
@@ -845,7 +865,30 @@ export async function boot(): Promise<void> {
 function lineOnOpening(token: string): UnreadLine | null {
   const room = state.rooms.find((r) => r.token === token)
   // Always, also without unread messages: the list may not know the newest ones yet.
-  return room && room.lastReadMessage > 0 ? { token, from: room.lastReadMessage, base: room.unreadMessages } : null
+  return room && room.lastReadMessage > 0 && !room.markedUnread ? { token, from: room.lastReadMessage, base: room.unreadMessages } : null
+}
+
+/**
+ * The open chat was marked as unread: it stays so until it is opened again, or something
+ * newer than `newest` comes (docs/status.md).
+ */
+let heldUnread: { token: string; newest: number } | null = null
+
+/** „Als gelesen markieren“. */
+export function markRead(token: string): Promise<string | null> {
+  if (heldUnread?.token === token) heldUnread = null
+  return window.talk.markRoomRead(token)
+}
+
+/** „Als ungelesen markieren“. */
+export async function markUnread(token: string): Promise<string | null> {
+  if (state.activeToken === token) {
+    heldUnread = { token, newest: state.chats[token]?.messages.findLast((m) => !m.status)?.id ?? 0 }
+    if (state.unreadLine?.token === token) set({ unreadLine: null })
+  }
+  const error = await window.talk.markRoomUnread(token).catch(() => 'Keine Verbindung')
+  if (error && heldUnread?.token === token) heldUnread = null
+  return error
 }
 
 /** A chat left as a window starts anew the next time: its list has no end. */
@@ -858,7 +901,10 @@ function withoutWindow(token: string | null): Record<string, ChatState> {
 /** Opens a chat; with `at` it shows that message instead of its end (docs/search.md). */
 export async function openRoom(token: string, at?: number): Promise<void> {
   const previous = state.activeToken
+  const held = heldUnread?.token === token
+  heldUnread = null
   if (previous === token) {
+    if (held) markVisibleRead(token)
     // Clicking the open chat in the list leaves its settings.
     if (state.groupInfo) set({ groupInfo: null })
     if (at != null) void showMessage(token, at)
@@ -1232,6 +1278,7 @@ export function markVisibleRead(token: string): void {
   if (!chat || !room || chat.hasNewer) return
   const newest = [...chat.messages].reverse().find((m) => !m.status)
   if (!newest) return
+  if (heldUnread?.token === token && newest.id <= heldUnread.newest) return
   if (room.unreadMessages > 0 || newest.id > room.lastReadMessage) {
     void window.talk.markRead(token, newest.id)
   }

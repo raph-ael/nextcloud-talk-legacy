@@ -55,7 +55,7 @@ Der Kern merkt sich pro Chat die zuletzt gemeldete Nachricht und speichert das. 
 
 - Die erste Nachricht eines neuen Chats meldet.
 - „Woanders gelesen, dann Neues“ meldet, auch wenn die Zahl der Ungelesenen dabei gesunken ist.
-- „Als ungelesen markieren“ meldet nicht.
+- „Als ungelesen markieren“ meldet nicht (`docs/status.md`).
 - Nach einer neuen Anmeldung ist der erste Stand die Ausgangslage, es gibt keine Flut.
 - Nach dem Start meldet der Kern, was seit dem letzten Lauf dazugekommen ist, mit `sinceStart: true`.
 

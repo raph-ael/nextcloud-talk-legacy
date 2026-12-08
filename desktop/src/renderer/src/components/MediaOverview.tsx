@@ -9,6 +9,7 @@ import { errorText, toast } from '../call/store'
 import { Avatar } from './Avatar'
 import { CallPage } from './CallCard'
 import { ImageViewer } from './ImageViewer'
+import { MenuIcons } from './MenuIcons'
 import { MessageMenu, type MenuItem } from './MessageMenu'
 import { ConfirmDialog } from './Modal'
 import { LoadError, PaneHeader, useEscape } from './People'
@@ -234,15 +235,15 @@ function MediaList({ room, tab, empty }: { room: RoomView; tab: MediaTab; empty:
 
   function entries(item: MediaItem): MenuItem[] {
     const list: MenuItem[] = []
-    if (item.messageId > 0) list.push({ label: 'Im Chat anzeigen', onSelect: () => void openRoom(token, item.messageId) })
+    if (item.messageId > 0) list.push({ label: 'Im Chat anzeigen', icon: MenuIcons.chat, onSelect: () => void openRoom(token, item.messageId) })
     if (item.url) {
       const copied = () => toast('Link kopiert')
-      list.push({ label: 'Link kopieren', onSelect: () => void navigator.clipboard.writeText(item.url).then(copied) })
+      list.push({ label: 'Link kopieren', icon: MenuIcons.link, onSelect: () => void navigator.clipboard.writeText(item.url).then(copied) })
     }
-    if (item.attachment?.path) list.push({ label: 'Speichern …', onSelect: () => save(item) })
+    if (item.attachment?.path) list.push({ label: 'Speichern …', icon: MenuIcons.save, onSelect: () => save(item) })
     if (item.call?.private && room.canChat)
-      list.push({ label: 'Für alle in den Chat stellen', onSelect: () => !busy && void share(item) })
-    if (item.ownIds.length > 0 && room.canChat) list.push({ label: 'Löschen', danger: true, onSelect: () => setDeleting(item) })
+      list.push({ label: 'Für alle in den Chat stellen', icon: MenuIcons.share, onSelect: () => !busy && void share(item) })
+    if (item.ownIds.length > 0 && room.canChat) list.push({ label: 'Löschen', icon: MenuIcons.trash, danger: true, onSelect: () => setDeleting(item) })
     return list
   }
 

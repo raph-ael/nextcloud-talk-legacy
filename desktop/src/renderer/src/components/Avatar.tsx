@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { RoomView } from '@shared/core'
+import type { RoomView, StatusView } from '@shared/core'
 import { colorFor, initials } from '../format'
 import { useStore } from '../store'
 
@@ -13,6 +13,8 @@ interface Props {
   userId?: string
   /** Another account than the one shown (a call, the account menu). */
   account?: string
+  /** The sign at the lower right (docs/status.md). */
+  status?: StatusView | null
 }
 
 /**
@@ -30,7 +32,33 @@ function isNotes(rooms: RoomView[], token: string): boolean {
   return notesTokens.has(token)
 }
 
-export function Avatar({ name, size = 48, token, version = '', userId, account }: Props) {
+/** Diameter of the sign for an avatar of this size. */
+const dotSize = (size: number) => (size >= 64 ? 16 : size >= 40 ? 12 : size >= 30 ? 10 : 8)
+
+/** Online, away, busy or „Nicht stören“; cut out of the picture, so it fits every background. */
+export function Avatar({ status, ...props }: Props) {
+  if (!status || status.kind === 'offline') return <Picture {...props} />
+  const size = props.size ?? 48
+  const d = dotSize(size) + (status.kind === 'dnd' ? 3 : 0)
+  const inset = size >= 64 ? 3 : size >= 40 ? 0 : -1
+  const at = `calc(100% - ${inset + d / 2}px)`
+  const cut = `radial-gradient(circle at ${at} ${at}, transparent ${d / 2 + 1.5}px, #000 ${d / 2 + 2}px)`
+  return (
+    <span className="avatar-with-status" style={{ width: size, height: size }}>
+      <span className="avatar-cut" style={{ maskImage: cut }}>
+        <Picture {...props} />
+      </span>
+      <svg className={`status-dot ${status.kind}`} style={{ right: inset, bottom: inset }} viewBox="0 0 12 12" width={d} height={d} role="img" aria-label={status.label}>
+        <title>{status.label}</title>
+        {status.kind === 'away' ? <circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" strokeWidth="2.8" /> : <circle cx="6" cy="6" r="6" fill="currentColor" />}
+        {status.kind === 'busy' && <path d="M3.4 6h5.2" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />}
+        {status.kind === 'dnd' && <path className="status-moon" transform="translate(1.6 0.6) scale(0.82)" d="M9.4 7.4A3.9 3.9 0 0 1 4.6 2.6a3.9 3.9 0 1 0 4.8 4.8z" />}
+      </svg>
+    </span>
+  )
+}
+
+function Picture({ name, size = 48, token, version = '', userId, account }: Omit<Props, 'status'>) {
   const [failed, setFailed] = useState(false)
   // „Notizen an mich“ gets its own picture instead of the server's (docs/chat.md). The list
   // of chats is the one of the account shown: a token of another account is left alone.
