@@ -4,7 +4,8 @@
 #   UNIVERSAL=1 on macOS: x86_64 + arm64 in one file (for `electron-builder --universal`).
 set -euo pipefail
 command -v cargo >/dev/null || source "$HOME/.cargo/env"
-cd "$(dirname "$0")/../../core"
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPTS/../../core"
 PROFILE="${PROFILE:-dev}"
 DIR=$([ "$PROFILE" = dev ] && echo debug || echo "$PROFILE")
 mkdir -p ../desktop/native
@@ -20,6 +21,19 @@ if [ "$(uname -s)" = Darwin ] && [ "${UNIVERSAL:-0}" = 1 ]; then
   done
   lipo -create "${libs[@]}" -output "$OUT"
   echo "→ desktop/native/talk_node.node ($PROFILE, $(lipo -archs "$OUT"))"
+  exit 0
+fi
+
+if [ "$(uname -s)" = Linux ] && { [ "$PROFILE" != dev ] || [ -n "${GLIBC_BASE:-}" ]; }; then
+  # Release builds link against an old glibc (via zig), so the .deb and AppImage start on
+  # older distributions than the build machine. Needs cargo-zigbuild and zig (docs/release.md).
+  BASE="${GLIBC_BASE:-2.31}"
+  T=x86_64-unknown-linux-gnu
+  export PATH="$HOME/.local/bin:$PATH"
+  cargo zigbuild -p talk-node --profile "$PROFILE" --target "$T.$BASE"
+  cp "target/$T/$DIR/libtalk_node.so" "$OUT"
+  "$SCRIPTS/check-glibc.sh" "$OUT" "$BASE"
+  echo "→ desktop/native/talk_node.node ($PROFILE, glibc $BASE)"
   exit 0
 fi
 

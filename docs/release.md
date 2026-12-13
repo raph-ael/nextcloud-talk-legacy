@@ -63,6 +63,12 @@ latest.json neueste Version je Kanal mit Größe und SHA-256
       | Flatpak | `desktop/scripts/release-flatpak.sh` | baut das Flatpak offline aus dem Commit, signiert, legt es in die eigene Paketquelle, lädt hoch (`desktop/packaging/flatpak/README.md`) |
 
    5. schreibt zum Schluss `latest.json`.
+
+   **Linux und glibc:** `.deb` und AppImage müssen auch auf älteren Distributionen starten als dem Bau-Rechner.
+   - Der Rust-Kern wird darum im Release mit `cargo zigbuild` gegen glibc 2.31 gelinkt (`desktop/scripts/build-core.sh`, andere Grenze mit `GLIBC_BASE`). Dafür braucht der Bau-Rechner `cargo-zigbuild` und `zig` in `~/.local/bin`.
+   - `desktop/scripts/check-glibc.sh` prüft die Datei nach dem Bau und noch einmal im fertigen `.deb` und AppImage. Ist sie zu neu, bricht `release-linux.sh` vor dem Upload ab.
+   - Das `.deb` verlangt `libc6 (>= 2.31)`.
+   - Entwicklungsbauten laufen weiter mit `cargo build`. Flatpak bringt seine eigene glibc mit und braucht das alles nicht.
    Das Flatpak steht am Ende: Sein Bau dauert am längsten, und bricht er ab, sind die anderen Kanäle schon veröffentlicht.
 4. **Kanäle einzeln:** Bricht ein Kanal ab, geht es mit `ONLY=mac,windows scripts/release.sh X.Y.Z` weiter. Vorher Tag und Commit entfernen oder das Kanal-Skript direkt aufrufen. Jedes Kanal-Skript läuft auch allein, mit `DRY_RUN=1` und `SKIP_BUILD=1`.
 5. **Google Play:** nur nach Absprache, nach dem echten Lauf.

@@ -27,6 +27,14 @@ FEED=dist/latest-linux.yml
 for f in $DEB $APPIMAGE $FEED; do [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }; done
 grep -q "version: $VERSION" "$FEED" || { echo "$FEED is not for $VERSION" >&2; exit 1; }
 
+# The packages must start on older distributions than this machine: check the Rust core inside both.
+CHECK=$(mktemp -d)
+trap 'rm -rf "$CHECK"' EXIT
+dpkg-deb -x "$DEB" "$CHECK/deb"
+scripts/check-glibc.sh "$CHECK/deb/opt/Wolkenfunk/resources/native/talk_node.node"
+(cd "$CHECK" && "$OLDPWD/$APPIMAGE" --appimage-extract 'resources/native/talk_node.node' >/dev/null)
+scripts/check-glibc.sh "$CHECK/squashfs-root/resources/native/talk_node.node"
+
 # Only apt/ and appimage/ are ours; the other folders belong to the other channel scripts.
 DIRS=(apt appimage)
 

@@ -116,6 +116,7 @@
     "deb": {
       "packageCategory": "net",
       "depends": [
+        "libc6 (>= 2.31)",
         "libgtk-3-0t64 | libgtk-3-0",
         "libnotify4",
         "libnss3",
